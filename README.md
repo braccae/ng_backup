@@ -7,7 +7,7 @@ installations and hosted Nextcloud. (Choosing SMB as a storage backend is the on
 see "Storage backend experiences" below — that requirement comes from files_external, not from
 ng_backup, and applies to any Nextcloud app that writes to an SMB share.)
 
-**Status: 1.2.1, stable (1.3.0 in preparation).** Disaster recovery has been tested on real installations (see "Tested
+**Status: 1.3.0, stable.** Disaster recovery has been tested on real installations (see "Tested
 disaster recoveries" below). See "Known limitations" below, `PLAN.md` for the design and
 `docs/HOWTO.md` for a step-by-step guide from setup to a tested restore. Server lost? See
 `docs/DISASTER-RECOVERY.md`.
@@ -37,6 +37,10 @@ paid help without a contract, for example to restore a backup after a crash:
   SMB carried on through the nightly AIO update, which restarts every container.
 - Restores go through Nextcloud, so overwritten files keep their old content as a version and
   removed files go to the trash.
+- A restore point can be checked from the web interface: **Verify** (is all its data on the
+  location) and **Verify deep** (also download and decrypt all of it), and once a week per location
+  if you turn it on. Monitoring tools can read the state of the backups from a read-only address
+  with a key of its own, off until you create the key.
 
 ## Requirements
 
@@ -185,14 +189,14 @@ server's host keys.
 ## Restore
 
 - **Files and folders** of a user: in the web interface or `occ backup:restore`, into a new folder
-  ("Restored <date>"), merged into the original place, or replacing it. With server-side
+  ("Restored <date>"), merged into the original place, or replacing it. Several files and folders
+  of one folder can be ticked and restored in one go. With server-side
   encryption (master key, the default) the files come back readable from 1.1.1 on; see Known
   limitations for per-user keys.
 - **Deleted files and older versions** of a user: in the web interface or `occ backup:restore`, into
   a new folder in the user's files.
 - **Team folders**: their files, in the web interface or `occ backup:restore`, in the same three
-  modes. Their deleted files and older versions into a new folder in the Team folder (from 1.3.0, not
-  released yet).
+  modes. Their deleted files and older versions into a new folder in the Team folder.
 - **Raw restore** of any path (for example `config/`) to a local directory: `occ backup:restore ... --to-directory=DIR`.
 - **Whole server** (disaster recovery onto a fresh installation): `occ backup:restore:full`, see
   [docs/DISASTER-RECOVERY.md](docs/DISASTER-RECOVERY.md). It runs in maintenance mode, so that
@@ -200,7 +204,8 @@ server's host keys.
 - **The running server back to a restore point** (after a failed upgrade, ransomware or a large
   mistake): `occ backup:restore:full --in-place`. First a pinned safety backup, so it can be undone;
   files that are already right are not downloaded again; files made since are moved aside, not
-  deleted (changed files are overwritten: their newer content is in the safety backup). See the how-to (from 1.3.0, not released yet).
+  deleted (changed files are overwritten: their newer content is in the safety backup). See the
+  how-to, section 9.
 - **Only the database**, or some rows of some tables (for example after an update that failed):
   `occ backup:restore:db`, to CSV files or back into the running instance. See the how-to.
 - **One user** (account, settings, files, calendars, contacts via user_migration): `occ backup:user:backup` and
@@ -320,23 +325,6 @@ Contributions welcome via PR — add what you ran into with your own provider.
 What is planned, without dates. Ideas and votes are welcome in the
 [issues](https://github.com/dillardblom/ng_backup/issues); if something you need is listed here,
 a 👍 on its issue helps decide what comes first.
-
-**1.3.0**
-- Restoring the deleted files and older versions of a Team folder. Built, not released yet.
-- Selecting several files and folders in a folder and restoring them in one go. Built, not released yet.
-- Checking a backup from the web interface: buttons for the quick check and the deep check (downloads
-  and decrypts everything), and a weekly quick check per location. Built, not released yet; in
-  released versions only with `occ backup:verify`.
-- A read-only status address for monitoring tools, with a key of its own, off by default: the last
-  backup per location, its size and whether it succeeded, and one overall status. Built, not released
-  yet.
-- Faster backups to SMB locations over a long line: 8 MiB writes and fewer round trips per file.
-  Built, not released yet.
-- A **Support** tab in the app: NG Backup stays open source and free to use, the same for everyone;
-  support is optional, through Nextcloud enterprise support or directly from Ensembia, with a link
-  to the support plans. Built, not released yet.
-- The running server back to a restore point, without first installing a fresh Nextcloud
-  (`occ backup:restore:full --in-place`), with a safety backup to undo it. Built, not released yet.
 
 **1.4.0**
 - Users restoring their own files from the Files app, if the administrator turns it on (off by

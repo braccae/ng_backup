@@ -60,7 +60,7 @@ also for paid help with restoring a backup after a crash.]]></description>
     <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/1-backups.png</screenshot>
     <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/2-restore.png</screenshot>
     <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/3-settings.png</screenshot>
-    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/4-bin.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/4-support.png</screenshot>
     <dependencies>
         <php min-version="8.1"/>
         <lib>sodium</lib>
