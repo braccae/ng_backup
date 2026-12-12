@@ -99,7 +99,7 @@ final class PruneService {
 		try {
 			return $this->leases->with(self::lockKey($target), LeaseService::EXCLUSIVE, 60, fn () => $fn());
 		} catch (LockedException) {
-			throw new \RuntimeException('A cleanup or restore of ' . $target->getName() . ' is in progress; try again later');
+			throw new \RuntimeException($target->getName() . ' is busy (a cleanup, a restore or another change of it); try again in a moment');
 		}
 	}
 

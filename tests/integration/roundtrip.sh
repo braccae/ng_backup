@@ -256,7 +256,8 @@ for DEEP in false true; do
   [ "$(runfield "$V" status)" = done ] || fail "the check (deep: $DEEP) ended as '$(runfield "$V" status)': $(runfield "$V" error)"
 done
 V=$(verify true) || fail "start a check to stop"
-verify false >/dev/null 2>&1 && [ "$(api "$API/status" | php -r 'echo count(array_filter(json_decode(stream_get_contents(STDIN), true)["runs"], fn ($r) => $r["status"] === "running"));')" != 1 ] && fail "two checks of one location"
+verify false >/dev/null 2>&1 && fail "a second check of one location was accepted"
+[ "$(api "$API/status" | php -r 'echo count(array_filter(json_decode(stream_get_contents(STDIN), true)["runs"], fn ($r) => $r["status"] === "running"));')" = 1 ] || fail "not one running check"
 occ backup:prune ci >/dev/null 2>&1 && fail "a cleanup during a check"
 api -X DELETE "$API/verifies/$V" >/dev/null || fail "stop a check"
 [ "$(runfield "$V" status)" = cancelled ] || fail "the stopped check is '$(runfield "$V" status)'"
@@ -354,8 +355,10 @@ JOB=$(occ background-job:list --class='OCA\NgBackup\BackgroundJob\BackupJob' --o
 job() { occ background-job:execute "$JOB" --force-execute >/dev/null; }
 occ backup:target:schedule ci off >/dev/null
 occ backup:target:schedule ci3 off >/dev/null
-occ backup:target:schedule ci2 00:00 --timezone=UTC >/dev/null || fail "set a schedule"
-occ backup:target:schedule ci2 | grep "00:00 (UTC)" >/dev/null || fail "schedule not shown"
+# Half a day away, so the test never runs at the chosen moment itself (it once ran at 00:00 UTC).
+AT=$($X date -u -d '+12 hours' +%H:00)
+occ backup:target:schedule ci2 "$AT" --timezone=UTC >/dev/null || fail "set a schedule"
+occ backup:target:schedule ci2 | grep "$AT (UTC)" >/dev/null || fail "schedule not shown"
 job
 [ "$(occ backup:list ci2 | grep -c ' scheduled ')" = 0 ] || fail "choosing a time started a backup"
 occ backup:target:schedule ci2 "$($X date -u -d '+1 minute' +%H:%M)/6" --timezone=UTC >/dev/null || fail "set every 6 hours"

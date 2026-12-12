@@ -124,17 +124,27 @@ final class BackupRun {
 					if ($fh === false) {
 						self::recordUnreadable($state, $stats, $logical);
 						$state['cur'] = null;
+						$state['after'] = $logical; // a next step goes on after it, not at it again
 						continue;
 					}
 					fseek($fh, $cur['offset']);
 					$complete = true;
-					while (($data = self::readFull($fh, Repository::BLOB_SIZE)) !== '') {
-						$cur['blobs'][] = $repo->storeData($data, $stats);
-						$cur['offset'] += strlen($data);
-						if (microtime(true) >= $deadline && !feof($fh)) {
-							$complete = false;
-							break;
+					try {
+						while (($data = self::readFull($fh, Repository::BLOB_SIZE)) !== '') {
+							$cur['blobs'][] = $repo->storeData($data, $stats);
+							$cur['offset'] += strlen($data);
+							if (microtime(true) >= $deadline && !feof($fh)) {
+								$complete = false;
+								break;
+							}
 						}
+					} catch (ReadErrorException) {
+						// Not the end of the file: not stored as if it were the whole file
+						fclose($fh);
+						self::recordUnreadable($state, $stats, $logical);
+						$state['cur'] = null;
+						$state['after'] = $logical;
+						continue;
 					}
 					fclose($fh);
 					$now = Repository::fileVersion($path);
@@ -326,7 +336,11 @@ final class BackupRun {
 	private static function readFull($fh, int $length): string {
 		$buffer = '';
 		while (strlen($buffer) < $length && !feof($fh)) {
-			$buffer .= (string)fread($fh, $length - strlen($buffer));
+			$chunk = fread($fh, $length - strlen($buffer));
+			if ($chunk === false) {
+				throw new ReadErrorException('Read error'); // does not set EOF: would loop for ever
+			}
+			$buffer .= $chunk;
 		}
 		return $buffer;
 	}

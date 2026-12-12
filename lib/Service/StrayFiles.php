@@ -160,13 +160,102 @@ final class StrayFiles {
 	}
 
 	/**
+	 * Refuse when the restore could not write a file of the snapshot where it belongs, once $stray
+	 * is moved aside: a symbolic link on its path (the restore never writes through one), or a
+	 * folder where the snapshot has a file that is not moved (an old snapshot without its folder
+	 * list, or a folder that holds something left alone). Checked before anything changes, so the
+	 * restore does not stop halfway at it.
+	 *
+	 * @param \Closure(): iterable<array{p: string, ...}> $entries
+	 * @param list<string> $stray from find()
+	 * @param list<string> $folders the snapshot's folders, logical ("data/..."): empty folders and
+	 *                              folder times are written too
+	 */
+	public static function checkWritable(string $dataDir, \Closure $entries, array $stray, ?callable $beat = null, array $folders = []): void {
+		$dataDir = rtrim($dataDir, '/');
+		$moved = array_fill_keys($stray, true);
+		$checked = [];
+		$n = 0;
+		foreach ($folders as $folder) {
+			if (!str_starts_with($folder, 'data/')) {
+				continue;
+			}
+			$prefix = '';
+			foreach (explode('/', substr($folder, 5)) as $part) {
+				$prefix = $prefix === '' ? $part : $prefix . '/' . $part;
+				if (isset($moved[$prefix])) {
+					break;
+				}
+				if (isset($checked[$prefix])) {
+					continue;
+				}
+				$checked[$prefix] = true;
+				if (is_link($dataDir . '/' . $prefix)) {
+					throw new \RuntimeException("Cannot restore into $prefix: it is a symbolic link now, and the restore does not write through one. Put the folder back in its place first. Nothing was changed.");
+				}
+			}
+		}
+		foreach ($entries() as $entry) {
+			$path = $entry['p'];
+			if (!str_starts_with($path, 'data/')) {
+				continue;
+			}
+			if ($beat !== null && (++$n & 1023) === 0) {
+				$beat();
+			}
+			$relative = substr($path, 5);
+			$parts = explode('/', $relative);
+			$prefix = '';
+			$freed = false; // under something that is moved aside: written fresh
+			foreach ($parts as $i => $part) {
+				$prefix = $prefix === '' ? $part : $prefix . '/' . $part;
+				if (isset($moved[$prefix])) {
+					$freed = true;
+					break;
+				}
+				if ($i === count($parts) - 1 || isset($checked[$prefix])) {
+					continue;
+				}
+				$checked[$prefix] = true;
+				if (is_link($dataDir . '/' . $prefix)) {
+					throw new \RuntimeException("Cannot restore into $prefix: it is a symbolic link now, and the restore does not write through one. Put the folder back in its place first. Nothing was changed.");
+				}
+			}
+			if ($freed) {
+				continue;
+			}
+			$abs = $dataDir . '/' . $relative;
+			if (is_link($abs)) {
+				throw new \RuntimeException("Cannot restore $relative: it is a symbolic link now. Move it away first. Nothing was changed.");
+			}
+			if (is_dir($abs)) {
+				throw new \RuntimeException("Cannot restore $relative: it is a folder now, and a file in the restore point. Move the folder away first. Nothing was changed.");
+			}
+		}
+	}
+
+	/**
 	 * Refuse when one of $stray, or a folder in it, is on another file system than the data
-	 * directory: moving it would be a copy, or fail halfway on a mount inside it.
+	 * directory, or is a mount point: moving it would be a copy, or fail halfway on a mount inside
+	 * it. A bind mount can have the same device number: the mount table is checked too.
 	 *
 	 * @param list<string> $stray
+	 * @param list<string>|null $mounts absolute mount points; null: read from /proc/self/mountinfo
 	 */
-	public static function checkMovable(string $dataDir, array $stray, ?callable $beat = null): void {
+	public static function checkMovable(string $dataDir, array $stray, ?callable $beat = null, ?array $mounts = null): void {
 		$dataDir = rtrim($dataDir, '/');
+		$mounts ??= self::mountPoints();
+		$resolved = $mounts === [] ? false : realpath($dataDir);
+		$real = $resolved === false ? $dataDir : $resolved;
+		foreach ($stray as $path) {
+			$abs = $real . '/' . $path;
+			foreach ($mounts as $mount) {
+				if ($mount === $abs || str_starts_with($mount, $abs . '/')) {
+					throw new \RuntimeException("Cannot move $path aside: " . ($mount === $abs ? 'it is' : substr($mount, strlen($real) + 1) . ' in it is')
+						. ' a mount point. Nothing was changed.');
+				}
+			}
+		}
 		$stat = @stat($dataDir);
 		$device = $stat === false ? null : $stat['dev'];
 		foreach ($stray as $path) {
@@ -195,6 +284,24 @@ final class StrayFiles {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The mount points of this system (Linux), real paths; none where that cannot be read.
+	 *
+	 * @return list<string>
+	 */
+	private static function mountPoints(): array {
+		$lines = @file('/proc/self/mountinfo', FILE_IGNORE_NEW_LINES);
+		$mounts = [];
+		foreach ($lines === false ? [] : $lines as $line) {
+			$fields = explode(' ', $line);
+			if (isset($fields[4])) {
+				// Spaces and the like are written as \040 (octal)
+				$mounts[] = (string)preg_replace_callback('/\\\\([0-7]{3})/', static fn (array $m): string => chr((int)octdec($m[1])), $fields[4]);
+			}
+		}
+		return $mounts;
 	}
 
 	/**

@@ -171,4 +171,55 @@ class InPlaceRestoreTest extends TestCase {
 		$this->assertSame('bbb', file_get_contents($small));
 		$this->assertSame(5, $restored, 'every file of the snapshot is counted, restored or left');
 	}
+
+	public function testASymbolicLinkOrAFolderWhereTheRestoreWritesIsRefusedBeforeAnythingChanges(): void {
+		$snapshot = $this->backup();
+		$repo = $this->repo();
+		$entries = fn () => $repo->entries($snapshot);
+		StrayFiles::checkWritable($this->data, $entries, []); // as it was: nothing in the way
+
+		// bob's folder moved to another disk, a link left in its place
+		rename("$this->data/bob", "$this->data/bob-elsewhere");
+		symlink("$this->data/bob-elsewhere", "$this->data/bob");
+		$this->expectExceptionOnce(fn () => StrayFiles::checkWritable($this->data, $entries, []), 'Cannot restore into bob: it is a symbolic link');
+		unlink("$this->data/bob");
+		rename("$this->data/bob-elsewhere", "$this->data/bob");
+
+		// A file of the snapshot that is a link now
+		unlink("$this->data/alice/files/Docs/b.txt");
+		symlink("$this->data/bob/files/c.txt", "$this->data/alice/files/Docs/b.txt");
+		$this->expectExceptionOnce(fn () => StrayFiles::checkWritable($this->data, $entries, []), 'b.txt');
+		unlink("$this->data/alice/files/Docs/b.txt");
+
+		// A folder where the snapshot has a file: refused, unless it is moved aside
+		mkdir("$this->data/alice/files/Docs/b.txt", 0700);
+		$this->expectExceptionOnce(fn () => StrayFiles::checkWritable($this->data, $entries, []), 'is a folder now');
+		StrayFiles::checkWritable($this->data, $entries, ['alice/files/Docs/b.txt']);
+		rmdir("$this->data/alice/files/Docs/b.txt");
+
+		// An empty folder of the snapshot that is a link now: no file of the snapshot is in it
+		rename("$this->data/alice/files/Empty", "$this->data/empty-elsewhere");
+		symlink("$this->data/empty-elsewhere", "$this->data/alice/files/Empty");
+		StrayFiles::checkWritable($this->data, $entries, []);
+		$this->expectExceptionOnce(fn () => StrayFiles::checkWritable($this->data, $entries, [], null, $this->folders($snapshot)), 'alice/files/Empty');
+	}
+
+	public function testAMountPointIsNotMovedEvenOnTheSameDevice(): void {
+		mkdir("$this->data/carol/files", 0700, true);
+		$real = realpath($this->data);
+		StrayFiles::checkMovable($this->data, ['carol'], null, ['/', '/proc']);
+		$this->expectExceptionOnce(fn () => StrayFiles::checkMovable($this->data, ['carol'], null, ['/', "$real/carol/files"]), 'carol/files in it is a mount point');
+		$this->expectExceptionOnce(fn () => StrayFiles::checkMovable($this->data, ['carol'], null, ["$real/carol"]), 'it is a mount point');
+	}
+
+	private function expectExceptionOnce(\Closure $fn, string $text): void {
+		try {
+			$fn();
+		} catch (\RuntimeException $e) {
+			$this->assertStringContainsString($text, $e->getMessage());
+			$this->assertStringContainsString('Nothing was changed', $e->getMessage());
+			return;
+		}
+		$this->fail("expected a refusal with '$text'");
+	}
 }

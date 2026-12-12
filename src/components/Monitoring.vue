@@ -35,6 +35,7 @@ const props = defineProps({ status: { type: Object, required: true } })
 const emit = defineEmits(['changed'])
 const key = ref('')
 const busy = ref(false)
+const created = ref(false) // a key was created here; status may not show it yet
 const error = ref('')
 
 async function change(action) {
@@ -43,6 +44,7 @@ async function change(action) {
 	try {
 		await confirmPassword()
 		key.value = (await action()).key ?? ''
+		created.value = key.value !== ''
 		emit('changed')
 	} catch (e) {
 		error.value = e?.message || ''
@@ -52,7 +54,8 @@ async function change(action) {
 }
 
 function create() {
-	if (!props.status.monitoring.enabled || window.confirm(t('ng_backup', 'Replace the key? Monitoring tools that use the current key stop working until they get the new one.'))) {
+	// Also before the refreshed status arrives: a key was just created and copied
+	if (!(props.status.monitoring.enabled || created.value) || window.confirm(t('ng_backup', 'Replace the key? Monitoring tools that use the current key stop working until they get the new one.'))) {
 		change(api.createMonitoringKey)
 	}
 }

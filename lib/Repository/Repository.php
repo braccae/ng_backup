@@ -729,6 +729,8 @@ final class Repository {
 				}
 			}
 			return self::readFull($fh, 1) === '';
+		} catch (RepositoryException) {
+			return false; // cannot be read: restored
 		} finally {
 			fclose($fh);
 		}
@@ -1233,10 +1235,15 @@ final class Repository {
 			if ($fh === false) {
 				throw new RepositoryException('Cannot read ' . $path);
 			}
-			while (($data = self::readFull($fh, self::BLOB_SIZE)) !== '') {
-				$blobs[] = $this->storeBlob($data, $packs, $stats);
+			try {
+				while (($data = self::readFull($fh, self::BLOB_SIZE)) !== '') {
+					$blobs[] = $this->storeBlob($data, $packs, $stats);
+				}
+			} catch (RepositoryException $e) {
+				throw new RepositoryException('Cannot read ' . $path . ': ' . $e->getMessage(), 0, $e);
+			} finally {
+				fclose($fh);
 			}
-			fclose($fh);
 			if (self::fileVersion($path) === $before) {
 				return $blobs;
 			}
@@ -1912,7 +1919,9 @@ final class Repository {
 		while (strlen($buffer) < $length && !feof($fh)) {
 			$chunk = fread($fh, $length - strlen($buffer));
 			if ($chunk === false) {
-				break; // a read error that does not set EOF would otherwise loop for ever
+				// Not the end of the file: a backup must not store what was read so far as the
+				// whole file, and the loop must not go on for ever (a read error does not set EOF).
+				throw new RepositoryException('Read error');
 			}
 			$buffer .= $chunk;
 		}

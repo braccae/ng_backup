@@ -30,7 +30,7 @@ final class RestoreFullService {
 	 * database and data directory (set by occ maintenance:install), never at the old server's.
 	 */
 	/** App setting: when a full restore started that has not completed (see restoreFull()). */
-	private const INTERRUPTED_KEY = 'restore_full_started';
+	public const INTERRUPTED_KEY = 'restore_full_started';
 
 	private const CONNECTION_KEYS = [
 		'dbtype', 'dbhost', 'dbport', 'dbname', 'dbuser', 'dbpassword', 'dbpersistent',
@@ -207,6 +207,7 @@ final class RestoreFullService {
 				if (!isset($meta['db'])) {
 					throw new NothingChangedException('In place, the database must be restored too, and this restore point has none. Nothing was changed.');
 				}
+				$this->checkOwnRestorePoint($meta);
 				// Found and checked before the database, moved after it: a refusal (something on
 				// another file system) changes nothing, and a database that cannot be restored
 				// leaves every file where the running installation expects it.
@@ -276,6 +277,51 @@ final class RestoreFullService {
 	}
 
 	/**
+	 * In place, before the safety backup (which can take as long as a backup): refuse now what the
+	 * restore itself would refuse, so that nobody waits for that first. The restore checks again:
+	 * files can change in between.
+	 *
+	 * @throws NothingChangedException
+	 */
+	public function checkInPlace(Target $target, string $snapshotId): void {
+		$appConfig = \OCP\Server::get(\OCP\IAppConfig::class);
+		if ($appConfig->getValueInt(\OCA\NgBackup\AppInfo\Application::APP_ID, self::INTERRUPTED_KEY, 0) > 0) {
+			// Run again after a restore that stopped halfway: checked in maintenance mode only,
+			// where a refusal leaves it on (restoreFull()); here it would leave the instance open.
+			return;
+		}
+		try {
+			$repo = $this->targets->repository($target);
+			$meta = $repo->snapshotMeta($snapshotId);
+		} catch (\Throwable $e) {
+			throw new NothingChangedException($e->getMessage() . ' Nothing was changed.', 0, $e);
+		}
+		if (!isset($meta['db'])) {
+			throw new NothingChangedException('In place, the database must be restored too, and this restore point has none. Nothing was changed.');
+		}
+		$this->checkOwnRestorePoint($meta);
+		$dataDir = rtrim($this->config->getSystemValueString('datadirectory'), '/');
+		$this->findStrays($repo, $meta, $snapshotId, $dataDir, static function (): void {
+		}, null);
+	}
+
+	/**
+	 * A restore point of another server on the same location (a copy, a test server) would put its
+	 * database and secrets here. A server recovered from this location keeps the instance id of
+	 * the old one, so that still fits.
+	 *
+	 * @param array<string, mixed> $meta
+	 */
+	private function checkOwnRestorePoint(array $meta): void {
+		$here = $this->config->getSystemValueString('instanceid');
+		$theirs = $meta['instanceid'] ?? '';
+		$theirs = is_string($theirs) ? $theirs : '';
+		if ($theirs !== '' && $theirs !== $here) {
+			throw new NothingChangedException('This restore point was made by another Nextcloud installation (instance id ' . $theirs . ', here ' . $here . '). In place only restores this installation\'s own restore points; to move another server here, restore it onto a fresh installation. Nothing was changed.');
+		}
+	}
+
+	/**
 	 * In place: what is in the data directory but not in the snapshot (StrayFiles), leaving alone
 	 * what a backup leaves out, what it could not read, and NG Backup's own folders; checked that
 	 * it can be moved. Nothing is changed yet: any failure is a NothingChangedException.
@@ -325,6 +371,7 @@ final class RestoreFullService {
 		}
 		$stray = StrayFiles::find($dataDir, fn (): \Generator => $repo->entries($snapshotId), $folders, $exclude, $beat, $keep, $foldersComplete);
 		StrayFiles::checkMovable($dataDir, $stray, $beat);
+		StrayFiles::checkWritable($dataDir, fn (): \Generator => $repo->entries($snapshotId), $stray, $beat, $folders);
 		return $stray;
 	}
 

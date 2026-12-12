@@ -480,7 +480,8 @@ Next: occ maintenance:repair (and occ upgrade first if occ status says Nextcloud
 3. **Database** back to the restore point.
 4. **Files and folders made since the restore point** are moved, not deleted, to
    `ngb-moved-<date>-<time>-<snapshot>` in the data directory. What a backup leaves out stays,
-   also inside a new folder, and so do files with names a backup cannot store. What the backup
+   also inside a new folder. Files with names a backup cannot store stay too, unless they are in a
+   folder made since: that folder is moved as a whole, with them. What the backup
    could not read stays too, as far as the restore point lists it by name: at most 50. When it
    could not read more, the command says so, and the others may be among the moved files. With a
    restore point made before 1.1.0, new folders stay (empty) and only the new files in them are
@@ -534,14 +535,26 @@ occ backup:restore:full offsite <safety backup> --in-place --no-safety-backup --
 
 That puts back the state of the safety backup, in the same way: changes made while it ran may
 not be in it. Files made after it are moved aside again, to a new `ngb-moved-...` folder.
+
+Like every backup, the safety backup does not read a file again when its size and modification
+time are the same as in the backup before it. A file that was changed but kept both (rare: a tool
+that sets the time back, or ransomware that does) is then in the safety backup with its older
+content, and the undo cannot bring back the newer one. When that matters, keep a copy of such files
+yourself before the restore.
 The undo makes no new safety backup, so after it the way back to the first restore is the restore
 point you restored then.
 
 ### If it stops
 
-If it stops before anything changed (for example, a folder is on another disk, or another
-process keeps the database busy), it says "Nothing was changed" and maintenance mode goes off
-again. A safety backup that was already made stays pinned; the command says how to unpin it.
+If it stops before anything changed, it says "Nothing was changed" and maintenance mode goes off
+again. A safety backup that was already made stays pinned; the command says how to unpin it. It
+stops like that, for example, when:
+- a folder made since is on another disk, or is a mount point;
+- a folder or file of the restore point is a symbolic link now, or a folder where the restore point
+  has a file: put it back or move it away first;
+- the restore point was made by another Nextcloud installation (a copy or test server on the same
+  location): restore that onto a fresh installation instead (section 8);
+- another process keeps the database busy.
 
 If it stops halfway, maintenance mode stays on, so that nobody uses a half-restored installation.
 The command prints the line to run it again. It starts with `occ maintenance:mode --off &&`, because

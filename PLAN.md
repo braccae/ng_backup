@@ -659,6 +659,20 @@ in README "Known limitations":
      - Veel bestanden (lokaal, 100.000 bestanden bij 4 gebruikers, daarna 7.000 nieuw, 1.000
        gewijzigd, 1.000 gewist): in place met vangnet 25 s (piek 238 MiB), nogmaals zonder werk 9 s
        (206 MiB), met `--compare-content` 37 s (211 MiB). Eerste back-up 68 s (182 MiB).
+     **Review vóór de release (2026-12-12), opgelost:** een weigering vóór de restore (verkeerde
+     versie, vangnet kon niet starten) adviseerde opnieuw te draaien met `--no-safety-backup`; nu
+     "Nothing was restored". Vooraf geweigerd (niets veranderd): een symbolische link of een map op
+     de plek van een bestand uit het herstelpunt, een koppelpunt (ook een bind mount met hetzelfde
+     apparaatnummer, via /proc/self/mountinfo), een herstelpunt van een andere installatie
+     (instanceid). Een leesfout gold in `readFull` als einde van het bestand. Wekelijkse controle:
+     een gestopte controle telt niet voor de week, opnieuw een dag na het einde. Kleine UI-punten.
+     **Bewust niet in 1.3.0 (later bekijken):** de veiligheidsback-up hergebruikt een bestand met
+     dezelfde grootte en tijd (gedocumenteerd in HOWTO 9); één installatiebrede lock voor
+     `restore:full` en `restore:db --tables` tegelijk; een controle die na stoppen nog leest terwijl
+     een opruiming omvormt; botsende versienamen in een Team-map; de wekelijkse controle die een
+     handmatige controle van een ouder herstelpunt meetelt; een controle die tijdens de scan van een
+     groot herstelpunt niet wijkt voor een back-up; `BackupRun::readFull` blijft hangen bij een
+     leesfout (al zo in 1.2.x).
   8a. Prullenbak en versies van een Team-map zelf terugzetten (`__groupfolders/<id>/trash|versions`,
      vervolg op punt 11d; besluit 2026-12-04: naar 1.3.0).
      **Gebouwd 2026-12-09:** zoals bij een gebruiker, naar een nieuwe map in de Team-map, alleen met

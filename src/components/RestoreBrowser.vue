@@ -169,7 +169,9 @@ const availableModes = computed(() => isHistory(selectedKind.value) ? modes.slic
 // occ for an in-place restore of the whole server to the chosen restore point
 const wholeCommand = computed(() => {
 	const name = target.value?.name ?? ''
-	const quoted = /^[A-Za-z0-9._-]+$/.test(name) ? name : "'" + name.replace(/'/g, "'\\''") + "'"
+	// occ reads a name of only digits as a location id: then the id itself
+	const quoted = /^[0-9]+$/.test(name) ? String(target.value?.id ?? name)
+		: /^[A-Za-z0-9._-]+$/.test(name) ? name : "'" + name.replace(/'/g, "'\\''") + "'"
 	return 'occ backup:restore:full ' + quoted + ' ' + (snapshot.value?.id ?? '') + ' --in-place'
 })
 

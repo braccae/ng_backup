@@ -96,10 +96,14 @@ final class VerifyRunService {
 		}
 	}
 
-	/** Whether no scheduled check is needed for a week after this one: not when it broke off, then a day. */
+	/**
+	 * Whether no scheduled check is needed for a week after this one: not when it broke off or was
+	 * stopped (it may not have checked anything), then again a day after it ended.
+	 */
 	private static function countsForWeek(Run $run): bool {
-		$brokeOff = $run->getStatus() === Run::FAILED && isset(json_decode($run->getState(), true)['check']); // see doStep()
-		return !$brokeOff || $run->getStartedAt() > time() - self::RETRY_AFTER;
+		$brokeOff = $run->getStatus() === Run::CANCELLED
+			|| ($run->getStatus() === Run::FAILED && isset(json_decode($run->getState(), true)['check'])); // see doStep()
+		return !$brokeOff || ($run->getFinishedAt() ?? $run->getStartedAt()) > time() - self::RETRY_AFTER;
 	}
 
 	/**

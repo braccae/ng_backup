@@ -11,7 +11,7 @@ Each heading starts with that `<version>`, once: the app store shows a release t
 whose heading starts with its `x.y.z` and ignores anything after it, so `## [1.0.0-rc.6]` would be
 shown under 1.0.0. The git tag of a release candidate goes after the date.
 
-## [1.3.0] - unreleased
+## [1.3.0] - 2026-12-14
 
 ### Added
 - Check a restore point from the web interface, without `occ`: **Verify** (is all its data on the
@@ -38,8 +38,10 @@ shown under 1.0.0. The git tag of a release candidate goes after the date.
   are moved to `ngb-moved-<date>-<time>-<snapshot>` in the data directory, not deleted (files
   changed since are overwritten; their newer content is in the safety backup).
   `--compare-content` also compares the content of files that look unchanged, for a file that was
-  changed but kept its size and time. Without `--in-place`, the refusal on an installation in use
-  now points at it.
+  changed but kept its size and time. Before anything changes it refuses, and says why, when the
+  restore could not be completed: a folder made since that is on another disk or is a mount point,
+  a symbolic link or a folder where the restore point has a file, or a restore point of another
+  installation. Without `--in-place`, the refusal on an installation in use now points at it.
 - A read-only status address for monitoring tools, with a key of its own, off until you create the key
   under **Settings**: one overall status (`ok` or `nok`), and per location the last successful backup,
   its size and whether the last backup succeeded.
