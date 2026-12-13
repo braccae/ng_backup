@@ -148,12 +148,12 @@ final class RestoreFullService {
 			$check = $this->checkCompatibility($target, $snapshotId, $skipMissingTables, $salvage);
 		} catch (\Throwable $e) {
 			$reopen();
-			throw $e;
+			throw new NothingChangedException($e->getMessage() . ' Nothing was changed.', 0, $e);
 		}
 		if (!$check['ok']) {
 			if (!$salvage) {
 				$reopen();
-				throw new \RuntimeException($this->describeBlockers($check));
+				throw new NothingChangedException($this->describeBlockers($check) . "\nNothing was changed.");
 			}
 			// The database cannot go into this installation; the files can.
 			$check['dbUnreadable'] = 'the database cannot be restored here: ' . $this->describeBlockers($check);

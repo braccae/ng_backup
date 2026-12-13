@@ -169,6 +169,9 @@ HELP);
 				if ($interrupted && !$maintenance) {
 					$output->writeln('<comment>An earlier restore stopped halfway: this installation may be partly restored. Switch maintenance mode on (occ maintenance:mode --on) until a restore has completed.</comment>');
 				}
+				if (!$input->getOption('salvage') && Restore::backupLooksDamaged($e)) {
+					$output->writeln('The backup itself looks damaged here. --salvage restores everything that can be read and lists the rest.');
+				}
 				if ($safety !== null && $target !== null) {
 					$output->writeln('The safety backup ' . $safety . ' stays pinned. When it is no longer needed: occ backup:pin --unpin ' . escapeshellarg($target->getName()) . ' ' . $safety);
 				}

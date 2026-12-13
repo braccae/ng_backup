@@ -146,7 +146,7 @@ final class StrayFiles {
 					continue 2;
 				}
 			}
-			throw new \RuntimeException('Cannot read the folder ' . substr($logical, 5) . ' in the data directory, so files made in it since the restore point cannot be found. Make it readable for the web server user first. Nothing was changed.');
+			throw new \RuntimeException('Cannot read the folder ' . substr($logical, 5) . ' in the data directory, so files made in it since the restore point cannot be found. Make it readable for the web server user, or move it out of the data directory, first. Nothing was changed.');
 		}
 		return $stray;
 	}

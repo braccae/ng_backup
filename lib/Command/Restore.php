@@ -91,9 +91,14 @@ HELP);
 
 	/** Damaged data, or a file that is gone from the location: what --salvage is for. */
 	public static function backupLooksDamaged(\Throwable $e): bool {
-		return $e instanceof \OCA\NgBackup\Repository\RepositoryException
-			|| $e instanceof \OCA\NgBackup\Crypto\CryptoException
-			|| ($e instanceof \OCA\NgBackup\Backend\BackendException && str_starts_with($e->getMessage(), 'Not found'));
+		for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) { // also when wrapped ("Nothing was changed")
+			if ($cause instanceof \OCA\NgBackup\Repository\RepositoryException
+				|| $cause instanceof \OCA\NgBackup\Crypto\CryptoException
+				|| ($cause instanceof \OCA\NgBackup\Backend\BackendException && str_starts_with($cause->getMessage(), 'Not found'))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
