@@ -204,6 +204,53 @@ class InPlaceRestoreTest extends TestCase {
 		$this->expectExceptionOnce(fn () => StrayFiles::checkWritable($this->data, $entries, [], null, $this->folders($snapshot)), 'alice/files/Empty');
 	}
 
+	public function testAFileWhereTheSnapshotHasAFolderIsRefusedUnlessItIsMoved(): void {
+		$snapshot = $this->backup();
+		$repo = $this->repo();
+		$entries = fn () => $repo->entries($snapshot);
+		// The folder Empty became a file, and is left alone (excluded): the restore could not make the folder
+		rmdir("$this->data/alice/files/Empty");
+		file_put_contents("$this->data/alice/files/Empty", 'e');
+		$this->expectExceptionOnce(fn () => StrayFiles::checkWritable($this->data, $entries, [], null, $this->folders($snapshot)), 'alice/files/Empty: it is a file now');
+		StrayFiles::checkWritable($this->data, $entries, ['alice/files/Empty'], null, $this->folders($snapshot));
+		// A folder with files of the snapshot in it, a file now
+		unlink("$this->data/alice/files/Empty");
+		mkdir("$this->data/alice/files/Empty");
+		unlink("$this->data/bob/files/c.txt");
+		rmdir("$this->data/bob/files");
+		file_put_contents("$this->data/bob/files", 'f');
+		$this->expectExceptionOnce(fn () => StrayFiles::checkWritable($this->data, $entries, []), 'bob/files: it is a file now');
+	}
+
+	public function testAFolderThatCannotBeListedIsRefusedUnlessItMovesAsAWhole(): void {
+		if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+			$this->markTestSkipped('root can list any folder');
+		}
+		$snapshot = $this->backup();
+		$repo = $this->repo();
+		chmod("$this->data/alice/files/Empty", 0300);
+		try {
+			$this->expectExceptionOnce(fn () => StrayFiles::find($this->data, fn () => $repo->entries($snapshot), $this->folders($snapshot), []), 'Cannot read the folder alice/files/Empty');
+			mkdir("$this->data/alice/files/Fresh/Shut", 0700, true);
+			chmod("$this->data/alice/files/Fresh/Shut", 0300);
+			chmod("$this->data/alice/files/Empty", 0700);
+			$this->assertSame(['alice/files/Fresh'], StrayFiles::find($this->data, fn () => $repo->entries($snapshot), $this->folders($snapshot), []));
+		} finally {
+			@chmod("$this->data/alice/files/Empty", 0700);
+			@chmod("$this->data/alice/files/Fresh/Shut", 0700);
+		}
+	}
+
+	public function testAnExcludedPathIsMatchedAsItIsWhenItHasNoWildcard(): void {
+		$snapshot = $this->backup();
+		mkdir("$this->data/alice/Logs[old]", 0700);
+		file_put_contents("$this->data/alice/Logs[old]/nextcloud.log", 'l');
+		file_put_contents("$this->data/alice/Logs[old]/other.txt", 'o');
+		$repo = $this->repo();
+		$stray = StrayFiles::find($this->data, fn () => $repo->entries($snapshot), $this->folders($snapshot), ['data/alice/Logs[old]/nextcloud.log']);
+		$this->assertSame(['alice/Logs[old]/other.txt'], $stray, 'the folder holds the excluded log: only the other file moves');
+	}
+
 	public function testAMountPointIsNotMovedEvenOnTheSameDevice(): void {
 		mkdir("$this->data/carol/files", 0700, true);
 		$real = realpath($this->data);

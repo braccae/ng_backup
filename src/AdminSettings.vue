@@ -42,7 +42,6 @@
 			<template v-else-if="tab === 'settings'">
 				<KeySetup :status="status" @changed="refresh" />
 				<Locations v-if="status.key.everConfirmed" :status="status" @changed="refresh" />
-				<Monitoring v-if="status.key.everConfirmed" :status="status" @changed="refresh" />
 			</template>
 			<template v-else-if="status.key.everConfirmed">
 				<template v-if="status.targets.length">
@@ -52,6 +51,8 @@
 				<NcNoteCard v-else type="info">{{ t('ng_backup', 'Add a backup location under "Settings" first.') }}</NcNoteCard>
 			</template>
 			<NcNoteCard v-else type="warning">{{ t('ng_backup', 'Set up the backup key under "Settings" first.') }}</NcNoteCard>
+			<!-- Kept while another tab is shown: a new key that arrives meanwhile is shown once only -->
+			<Monitoring v-if="status.key.everConfirmed" v-show="tab === 'settings'" :status="status" @changed="refresh" />
 		</template>
 	</div>
 </template>

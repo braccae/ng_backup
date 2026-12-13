@@ -88,8 +88,12 @@ final class StrayFiles {
 		}
 
 		$stray = [];
+		$leftAlone = [];
+		$unreadable = [];
 		$inside = null; // a new folder: everything in it is new too
-		$walker = new TreeWalker(['data' => $dataDir], $exclude, null, true);
+		$walker = new TreeWalker(['data' => $dataDir], $exclude, static function (string $logical) use (&$unreadable): void {
+			$unreadable[] = $logical;
+		}, true);
 		foreach ($walker->walk() as $logical => $abs) {
 			if ($beat !== null) {
 				$beat();
@@ -105,6 +109,7 @@ final class StrayFiles {
 			// out, so it was there. Left alone, with what is in it.
 			if (!mb_check_encoding($logical, 'UTF-8') || !Repository::isSafePath($logical) || isset($keepSet[$logical])) {
 				$inside = $logical;
+				$leftAlone[] = $logical;
 				continue;
 			}
 			if ($walker->atFolderWithContent() || (is_dir($abs) && !is_link($abs))) {
@@ -129,6 +134,20 @@ final class StrayFiles {
 				$stray[] = substr($logical, 5);
 			}
 		}
+		// A folder that cannot be listed may hold files made since, which the restore would then
+		// leave in place: refused, unless it is moved or left alone as a whole anyway.
+		$whole = [...$leftAlone, ...$keep, ...array_map(static fn (string $p): string => 'data/' . $p, $stray)];
+		foreach ($unreadable as $logical) {
+			if (!mb_check_encoding($logical, 'UTF-8') || !Repository::isSafePath($logical)) {
+				continue; // a name a snapshot cannot hold: left alone, as above
+			}
+			foreach ($whole as $root) {
+				if ($logical === $root || str_starts_with($logical, $root . '/')) {
+					continue 2;
+				}
+			}
+			throw new \RuntimeException('Cannot read the folder ' . substr($logical, 5) . ' in the data directory, so files made in it since the restore point cannot be found. Make it readable for the web server user first. Nothing was changed.');
+		}
 		return $stray;
 	}
 
@@ -152,7 +171,9 @@ final class StrayFiles {
 			if (count($parts) <= count($segments)) {
 				continue; // matches the folder itself or above it: then it was not walked into
 			}
-			if (fnmatch(implode('/', array_slice($parts, 0, count($segments))), $logical, FNM_PATHNAME)) {
+			if (str_contains($pattern, '*')
+				? fnmatch(implode('/', array_slice($parts, 0, count($segments))), $logical, FNM_PATHNAME)
+				: str_starts_with($pattern, $prefix)) { // a path without "*" is compared as it is (as TreeWalker)
 				return true;
 			}
 		}
@@ -190,9 +211,7 @@ final class StrayFiles {
 					continue;
 				}
 				$checked[$prefix] = true;
-				if (is_link($dataDir . '/' . $prefix)) {
-					throw new \RuntimeException("Cannot restore into $prefix: it is a symbolic link now, and the restore does not write through one. Put the folder back in its place first. Nothing was changed.");
-				}
+				self::checkFolder($dataDir, $prefix);
 			}
 		}
 		foreach ($entries() as $entry) {
@@ -217,9 +236,7 @@ final class StrayFiles {
 					continue;
 				}
 				$checked[$prefix] = true;
-				if (is_link($dataDir . '/' . $prefix)) {
-					throw new \RuntimeException("Cannot restore into $prefix: it is a symbolic link now, and the restore does not write through one. Put the folder back in its place first. Nothing was changed.");
-				}
+				self::checkFolder($dataDir, $prefix);
 			}
 			if ($freed) {
 				continue;
@@ -231,6 +248,17 @@ final class StrayFiles {
 			if (is_dir($abs)) {
 				throw new \RuntimeException("Cannot restore $relative: it is a folder now, and a file in the restore point. Move the folder away first. Nothing was changed.");
 			}
+		}
+	}
+
+	/** A folder of the snapshot, $relative in $dataDir, that is not moved aside: it must be a real folder, or nothing yet. */
+	private static function checkFolder(string $dataDir, string $relative): void {
+		$abs = $dataDir . '/' . $relative;
+		if (is_link($abs)) {
+			throw new \RuntimeException("Cannot restore into $relative: it is a symbolic link now, and the restore does not write through one. Put the folder back in its place first. Nothing was changed.");
+		}
+		if (file_exists($abs) && !is_dir($abs)) {
+			throw new \RuntimeException("Cannot restore into $relative: it is a file now, and a folder in the restore point. Move the file away first. Nothing was changed.");
 		}
 	}
 

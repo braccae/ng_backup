@@ -40,8 +40,8 @@ shown under 1.0.0. The git tag of a release candidate goes after the date.
   `--compare-content` also compares the content of files that look unchanged, for a file that was
   changed but kept its size and time. Before anything changes it refuses, and says why, when the
   restore could not be completed: a folder made since that is on another disk or is a mount point,
-  a symbolic link or a folder where the restore point has a file, or a restore point of another
-  installation. Without `--in-place`, the refusal on an installation in use now points at it.
+  a symbolic link or a folder where the restore point has a file (or a file where it has a folder),
+  a folder that cannot be read, or a restore point of another installation. Without `--in-place`, the refusal on an installation in use now points at it.
 - A read-only status address for monitoring tools, with a key of its own, off until you create the key
   under **Settings**: one overall status (`ok` or `nok`), and per location the last successful backup,
   its size and whether the last backup succeeded.

@@ -64,7 +64,7 @@ final class RestoreFullService {
 	 * With $salvage, a database dump that cannot be read does not block: dbUnreadable says why, and
 	 * the restore then salvages the files instead (see restoreFull()).
 	 *
-	 * @return array{ok:bool, currentMajor:string, snapshotMajor:string, missingApps:list<string>, missingTables:list<string>, dbUnreadable?:string}
+	 * @return array{ok:bool, currentMajor:string, snapshotMajor:string, missingApps:list<string>, missingTables:list<string>, prefixMismatch:?array{0:string, 1:string}, dbUnreadable?:string}
 	 */
 	public function checkCompatibility(Target $target, string $snapshotId, bool $skipMissingTables = false, bool $salvage = false): array {
 		$repo = $this->targets->repository($target);
@@ -168,11 +168,17 @@ final class RestoreFullService {
 		try {
 			$result = $this->restoreInMaintenance($target, $snapshotId, $skipMissingTables, $check, $salvage, $notice, $inPlace, $compareContent);
 		} catch (NothingChangedException $e) {
-			// Stopped before anything changed: open the instance again, as after a refused check
-			if (!$interrupted) {
-				$appConfig->deleteKey(\OCA\NgBackup\AppInfo\Application::APP_ID, self::INTERRUPTED_KEY);
+			// Stopped before anything changed: open the instance again, as after a refused check.
+			// If that fails, the refusal stays the error reported, with the cleanup failure added.
+			try {
+				if (!$interrupted) {
+					$appConfig->deleteKey(\OCA\NgBackup\AppInfo\Application::APP_ID, self::INTERRUPTED_KEY);
+				}
+				$reopen();
+			} catch (\Throwable $cleanup) {
+				throw new NothingChangedException($e->getMessage() . "\nMaintenance mode could not be switched back: " . $cleanup->getMessage()
+					. ' Check it with occ maintenance:mode.', 0, $e);
 			}
-			$reopen();
 			throw $e;
 		}
 		$appConfig->deleteKey(\OCA\NgBackup\AppInfo\Application::APP_ID, self::INTERRUPTED_KEY);
@@ -549,7 +555,7 @@ final class RestoreFullService {
 		rmdir($dir);
 	}
 
-	private function describeBlockers(array $check): string {
+	public function describeBlockers(array $check): string {
 		$parts = [];
 		if ($check['currentMajor'] !== $check['snapshotMajor']) {
 			$parts[] = "this installation is Nextcloud {$check['currentMajor']}, the backup is from {$check['snapshotMajor']} (same major version required)";
@@ -566,12 +572,30 @@ final class RestoreFullService {
 	}
 
 	private function withSharedLock(Target $target, callable $fn): mixed {
+		// Refreshed during the database and data restore (per row batch, per blob), so a
+		// cleanup cannot take over the location while a long restore is still reading it.
+		// Only a refusal to take the lease means that nothing changed; an error inside the
+		// restore itself does not.
+		$id = LeaseService::newId();
 		try {
-			// Refreshed during the database and data restore (per row batch, per blob), so a
-			// cleanup cannot take over the location while a long restore is still reading it.
-			return $this->leases->with(PruneService::lockKey($target), LeaseService::SHARED, 7200, $fn);
+			$this->leases->acquire(PruneService::lockKey($target), LeaseService::SHARED, 7200, $id);
 		} catch (LockedException) {
-			throw new \RuntimeException('A cleanup of ' . $target->getName() . ' is in progress; try again later');
+			throw new NothingChangedException($target->getName() . ' is busy (a cleanup or another change of it); try again in a moment. Nothing was changed.');
 		}
+		$release = function () use ($id): void {
+			try {
+				$this->leases->release($id);
+			} catch (\Throwable) {
+				// the lease expires
+			}
+		};
+		try {
+			$result = $fn(fn () => $this->leases->refresh($id, 7200));
+		} catch (\Throwable $e) {
+			$release();
+			throw $e;
+		}
+		$release();
+		return $result;
 	}
 }

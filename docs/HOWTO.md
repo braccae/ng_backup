@@ -550,8 +550,10 @@ If it stops before anything changed, it says "Nothing was changed" and maintenan
 again. A safety backup that was already made stays pinned; the command says how to unpin it. It
 stops like that, for example, when:
 - a folder made since is on another disk, or is a mount point;
-- a folder or file of the restore point is a symbolic link now, or a folder where the restore point
-  has a file: put it back or move it away first;
+- a folder or file of the restore point is a symbolic link now, a folder where the restore point
+  has a file, or a file where it has a folder: put it back or move it away first;
+- a folder in the data directory cannot be read by the web server user: make it readable first;
+- a cleanup of the location is running: try again when it is done;
 - the restore point was made by another Nextcloud installation (a copy or test server on the same
   location): restore that onto a fresh installation instead (section 8);
 - another process keeps the database busy.

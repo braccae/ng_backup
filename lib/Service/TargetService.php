@@ -619,6 +619,7 @@ final class TargetService {
 		// The location is gone now: tidying up must not fail the removal, or the caller would skip
 		// the removal event and a retry would no longer find the location
 		$this->tidyUp($target, fn () => $this->keys->setWrappedKeyPending($target->getId(), false));
+		$this->tidyUp($target, fn () => Server::get(\OCP\IAppConfig::class)->deleteKey(\OCA\NgBackup\AppInfo\Application::APP_ID, 'last_prune_week_' . $target->getId()));
 		// The cached index of its repository is only of use while a location points at it
 		$this->tidyUp($target, function () use ($target): void {
 			$repositoryId = $target->getRepositoryId();

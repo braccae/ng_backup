@@ -99,17 +99,27 @@ final class BackupJob extends TimedJob {
 			|| $this->runs->findRunning(null, \OCA\NgBackup\Service\VerifyRunService::KIND) !== []) {
 			return;
 		}
+		$busy = false;
 		foreach ($this->targets->list() as $t) {
-			if ($t->getAppendOnly()) {
+			$key = 'last_prune_week_' . $t->getId();
+			if ($t->getAppendOnly() || strcmp($this->appConfig->getValueString(Application::APP_ID, $key, ''), $due) >= 0) {
 				continue;
 			}
 			try {
 				$this->prune->apply($t, false, true);
+			} catch (\OCA\NgBackup\Service\LocationBusyException $e) {
+				// a check or restore started in the meantime: this location again at a later tick
+				$busy = true;
+				$this->logger->info('NG Backup: cleanup of ' . $t->getName() . ' postponed: ' . $e->getMessage());
+				continue;
 			} catch (\Throwable $e) {
 				$this->logger->warning('NG Backup: cleanup of ' . $t->getName() . ' failed: ' . $e->getMessage());
 			}
+			$this->appConfig->setValueString(Application::APP_ID, $key, $due);
 		}
-		$this->appConfig->setValueString(Application::APP_ID, 'last_prune_week', $due);
+		if (!$busy) {
+			$this->appConfig->setValueString(Application::APP_ID, 'last_prune_week', $due);
+		}
 	}
 
 	/** Start the backups the schedules of the locations ask for; they run in turn (see LocationSchedule). */

@@ -259,9 +259,8 @@ async function save() {
 			if (backend.value.id === 'amazons3' && uploads !== editing.value.uploads) {
 				await api.setTargetUploads(editing.value.id, uploads)
 			}
-			if (form.verifyWeekly !== editing.value.verifyWeekly) {
-				await api.setTargetVerify(editing.value.id, form.verifyWeekly)
-			}
+			// always sent: after a save whose answer was lost, the form's old value says nothing
+			await api.setTargetVerify(editing.value.id, form.verifyWeekly)
 			delete tests[editing.value.id]
 			delete keys[editing.value.id]
 		} else {

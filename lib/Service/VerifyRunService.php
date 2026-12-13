@@ -80,7 +80,7 @@ final class VerifyRunService {
 	public function startScheduled(): void {
 		foreach ($this->targets->list() as $target) {
 			if (!$target->getVerifyWeekly() || $this->runs->findRunning($target->getId()) !== []
-				|| array_filter($this->runs->startedSince($target->getId(), self::KIND, time() - self::WEEK), self::countsForWeek(...)) !== []) {
+				|| array_filter($this->runs->startedOrEndedSince($target->getId(), self::KIND, time() - self::WEEK), self::countsForWeek(...)) !== []) {
 				continue;
 			}
 			$newest = $this->snapshots->latest($target->getId(), BackupService::KIND_FULL);

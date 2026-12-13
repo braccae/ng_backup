@@ -594,6 +594,10 @@ final class RestoreService {
 			if ($id !== null && isset($named[$name])) {
 				// a file called "file <id>", or a path that two ids had: in a folder per id instead of one lost
 				$name = 'file ' . $id . '/' . $name;
+				// that can clash too (a file that was called "file <id>/..."): numbered then
+				for ($base = $name, $n = 2; isset($named[$name]); $n++) {
+					$name = $base . ' (' . $n . ')';
+				}
 			}
 			$named[$name] = $entry;
 		}

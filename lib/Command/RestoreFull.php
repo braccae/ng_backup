@@ -129,9 +129,12 @@ HELP);
 			$salvage = (bool)$input->getOption('salvage');
 			if ($inPlace) {
 				$check = $this->restoreFull->checkCompatibility($target, $snapshot, $skipMissingTables);
-				if (!$check['ok']) {
-					throw new \RuntimeException('This restore point does not fit this installation: Nextcloud ' . $check['currentMajor'] . ' here, '
-						. $check['snapshotMajor'] . ' in the backup' . ($check['missingTables'] !== [] ? ', or tables are missing (see --skip-missing-tables)' : '') . '. Nothing was changed.');
+				// Tables that are only missing because an app is not installed yet are left to
+				// --install-apps: the restore checks again after it installed them.
+				$appsMayFix = $input->getOption('install-apps') && $check['currentMajor'] === $check['snapshotMajor']
+					&& $check['prefixMismatch'] === null && $check['missingApps'] !== [];
+				if (!$check['ok'] && !$appsMayFix) {
+					throw new \RuntimeException("This restore point does not fit this installation:\n" . $this->restoreFull->describeBlockers($check) . "\nNothing was changed.");
 				}
 				$this->restoreFull->checkInPlace($target, $snapshot);
 				if (!$input->getOption('no-safety-backup')) {
@@ -157,9 +160,13 @@ HELP);
 			// start). In place, a restore that changed something leaves maintenance mode on: with it
 			// off, it stopped before that. Never advise to run it again without a safety backup then.
 			$maintenance = \OCP\Server::get(\OCP\IConfig::class)->getSystemValueBool('maintenance', false);
-			if (!$started || (($e instanceof \OCA\NgBackup\Service\NothingChangedException || $inPlace) && !$maintenance)) {
-				$output->writeln('Nothing was restored; maintenance mode is ' . ($maintenance ? 'on, as it was before.' : 'off.'));
-				if (!$maintenance && \OCP\Server::get(\OCP\IAppConfig::class)->getValueInt(\OCA\NgBackup\AppInfo\Application::APP_ID, RestoreFullService::INTERRUPTED_KEY, 0) > 0) {
+			$interrupted = \OCP\Server::get(\OCP\IAppConfig::class)->getValueInt(\OCA\NgBackup\AppInfo\Application::APP_ID, RestoreFullService::INTERRUPTED_KEY, 0) > 0;
+			$refusedNow = !$started || $e instanceof \OCA\NgBackup\Service\NothingChangedException;
+			// This attempt changed nothing. After an earlier restore that stopped halfway, maintenance
+			// mode stays on, and running it again goes as after any partial restore (below).
+			if (($refusedNow && !($maintenance && $interrupted)) || ($inPlace && !$maintenance)) {
+				$output->writeln('Nothing was restored by this attempt; maintenance mode is ' . ($maintenance ? 'on.' : 'off.'));
+				if ($interrupted && !$maintenance) {
 					$output->writeln('<comment>An earlier restore stopped halfway: this installation may be partly restored. Switch maintenance mode on (occ maintenance:mode --on) until a restore has completed.</comment>');
 				}
 				if ($safety !== null && $target !== null) {
@@ -169,7 +176,8 @@ HELP);
 			}
 			$retry = $inPlace ? ' --in-place --no-safety-backup' . ($input->getOption('compare-content') ? ' --compare-content' : '') : ' --force';
 			if ($maintenance) {
-				$output->writeln('The restore had started: the instance may be partly restored, and maintenance mode stays on so that nobody uses it like that.');
+				$output->writeln(($refusedNow ? 'This attempt changed nothing, but an earlier restore stopped halfway' : 'The restore had started')
+					. ': the instance may be partly restored, and maintenance mode stays on so that nobody uses it like that.');
 				$output->writeln('Fix the cause, then switch maintenance mode off and run the command again, in one line:');
 				$again = 'occ backup:restore:full ' . escapeshellarg((string)$input->getArgument('target')) . ' ' . escapeshellarg((string)$input->getArgument('snapshot'))
 					. ($input->getOption('skip-missing-tables') ? ' --skip-missing-tables' : '') . ($input->getOption('salvage') ? ' --salvage' : '') . $retry . ' --no-interaction';

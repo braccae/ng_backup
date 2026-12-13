@@ -666,13 +666,29 @@ in README "Known limitations":
      apparaatnummer, via /proc/self/mountinfo), een herstelpunt van een andere installatie
      (instanceid). Een leesfout gold in `readFull` als einde van het bestand. Wekelijkse controle:
      een gestopte controle telt niet voor de week, opnieuw een dag na het einde. Kleine UI-punten.
-     **Bewust niet in 1.3.0 (later bekijken):** de veiligheidsback-up hergebruikt een bestand met
-     dezelfde grootte en tijd (gedocumenteerd in HOWTO 9); één installatiebrede lock voor
-     `restore:full` en `restore:db --tables` tegelijk; een controle die na stoppen nog leest terwijl
-     een opruiming omvormt; botsende versienamen in een Team-map; de wekelijkse controle die een
-     handmatige controle van een ouder herstelpunt meetelt; een controle die tijdens de scan van een
-     groot herstelpunt niet wijkt voor een back-up; `BackupRun::readFull` blijft hangen bij een
-     leesfout (al zo in 1.2.x).
+     **PR-review 1.3.0 (2026-12-13), opgelost:** in place een locatie die bezet is (opruiming) of
+     een weigering terwijl een eerdere restore halverwege stopte: geen verkeerd advies meer, de reden
+     blijft zichtbaar; de prefix-mismatch wordt genoemd; `--install-apps` mag ontbrekende tabellen
+     van een nog te installeren app oplossen; een map die niet te lezen is, een bestand waar het
+     herstelpunt een map heeft, en een uitsluiting zonder `*` (letterlijk) worden vooraf afgevangen;
+     `backup:status` toont aantallen van een controle; de wekelijkse controle telt ook een controle
+     die pas net eindigde; de wekelijkse opruiming van een locatie die bezet is door een controle
+     wacht in plaats van een week over te slaan; botsende versienamen in een Team-map krijgen een
+     nummer; de keuze "wekelijkse controle" wordt altijd opgeslagen; een nieuwe monitoringsleutel
+     gaat niet verloren bij wisselen van tabblad.
+     **Bewust niet in 1.3.0 (later bekijken, voor 1.4.0):** de veiligheidsback-up hergebruikt een
+     bestand met dezelfde grootte en tijd (gedocumenteerd in HOWTO 9), en kan een geplande back-up
+     overnemen die net startte; één installatiebrede lock voor `restore:full` en `restore:db --tables`
+     tegelijk (ook: lease-verversing die met een teruggedraaide transactie verloren gaat); een
+     controle die na stoppen nog leest terwijl een opruiming omvormt; een controle die lang leest
+     zonder de lease (900 s) te verversen; een diepe controle die een index die tijdens de controle
+     verdwijnt niet opmerkt, en per 64 packs de hele index doorloopt (snelheid, past bij 1.4.0); de
+     wekelijkse controle die een handmatige controle van een ouder herstelpunt meetelt; een controle
+     die tijdens de scan van een groot herstelpunt niet wijkt voor een back-up; een melding over
+     onleesbare bestanden die wegvalt als PHP precies na "klaar" geen geheugen meer heeft; een latere
+     back-up die een `ngb-moved-*`-map bevat kan bij in place een daarna bewerkt bestand daarin
+     overschrijven. Niet overgenomen: bestanden met een ongeldige naam in een nieuwe map gaan mee
+     met die map (zo bedoeld en gedocumenteerd in HOWTO 9).
   8a. Prullenbak en versies van een Team-map zelf terugzetten (`__groupfolders/<id>/trash|versions`,
      vervolg op punt 11d; besluit 2026-12-04: naar 1.3.0).
      **Gebouwd 2026-12-09:** zoals bij een gebruiker, naar een nieuwe map in de Team-map, alleen met
