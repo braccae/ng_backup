@@ -178,10 +178,19 @@ final class VerifyRunService {
 			return $this->runs->find($id); // cancelled just now
 		}
 		$loadedAt = $run->getUpdatedAt();
+		try {
+			$target = $this->targets->get((string)$run->getTargetId());
+		} catch (\InvalidArgumentException) {
+			// The location was removed: nothing left to check, and not an outage to wait for
+			$run->setStatus(Run::CANCELLED);
+			$run->setError('The location was removed');
+			$run->setFinishedAt(time());
+			return $this->runs->updateIfUnchanged($run, $loadedAt) ?? $this->runs->find($id);
+		}
 		$repo = null;
 		try {
 			$opening = microtime(true);
-			$repo = $this->targets->repository($this->targets->get((string)$run->getTargetId()));
+			$repo = $this->targets->repository($target);
 			$deadline += microtime(true) - $opening; // as in BackupService::step()
 			$looked = time();
 			$state['check'] = $repo->verifyStep((string)$run->getSnapshotId(), $state['deep'], $state['check'], $deadline, function () use ($id, &$looked): bool {

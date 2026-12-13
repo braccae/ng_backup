@@ -95,8 +95,8 @@ Locations are backed up one after the other.
 
 In the web interface: **Verify** next to a backup checks that all its data is on the location;
 **Verify deep** also downloads and decrypts all of it, which can take hours and may cost traffic. The
-check runs in the background and waits while a backup runs. The weekly cleanup waits for a check in
-turn. The result is in the list of runs; administrators get a notification when there are problems.
+check runs in the background and waits while a backup runs. The weekly cleanup of that location waits
+for the check; other locations are cleaned up as usual. The result is in the list of runs; administrators get a notification when there are problems.
 
 NG Backup can also do the quick check of the newest restore point every week. This is off by default.
 Turn it on in the form when you add a location. For a location you already have, also one from before

@@ -74,7 +74,8 @@ HELP);
 			}
 			$r = $this->restore->restorePaths($target, $snapshot, $paths, (string)$input->getOption('mode'),
 				function (int $done, int $total, string $name) use ($output) {
-					if ($output->isVerbose() || $done === $total || $done % 100 === 0) {
+					// $done 0 comes again while names are still being read (it keeps the lease alive)
+					if ($output->isVerbose() ? $done > 0 : ($done === $total || ($done > 0 && $done % 100 === 0))) {
 						$output->writeln("  $done/$total $name");
 					}
 				}, $skipped);

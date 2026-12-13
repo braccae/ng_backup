@@ -687,7 +687,15 @@ in README "Known limitations":
      die tijdens de scan van een groot herstelpunt niet wijkt voor een back-up; een melding over
      onleesbare bestanden die wegvalt als PHP precies na "klaar" geen geheugen meer heeft; een latere
      back-up die een `ngb-moved-*`-map bevat kan bij in place een daarna bewerkt bestand daarin
-     overschrijven. Niet overgenomen: bestanden met een ongeldige naam in een nieuwe map gaan mee
+     overschrijven; een diepe controle leest per stap het hele herstelpunt opnieuw in (snelheid,
+     1.4.0); een bladerlijst van een groot herstelpunt die nog niet in de cache staat wordt zonder
+     tijdslimiet opgebouwd, en meerdere klikken bouwen hem tegelijk (één opbouw per herstelpunt,
+     1.4.0); twee kopieën van `readFull` (Repository en BackupRun) samenvoegen.
+     **Extra review 1.3.0 (2026-12-13), opgelost:** een controle van een verwijderde locatie wordt
+     meteen gestopt in plaats van een uur als "onbereikbaar" de wachtrij en opruiming op te houden;
+     een controle houdt alleen de opruiming van haar eigen locatie op, niet die van alle locaties;
+     `occ backup:restore` van Team-map-versies print geen reeks "0/N"-regels meer.
+     Niet overgenomen: bestanden met een ongeldige naam in een nieuwe map gaan mee
      met die map (zo bedoeld en gedocumenteerd in HOWTO 9).
   8a. Prullenbak en versies van een Team-map zelf terugzetten (`__groupfolders/<id>/trash|versions`,
      vervolg op punt 11d; besluit 2026-12-04: naar 1.3.0).
