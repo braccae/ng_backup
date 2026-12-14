@@ -17,7 +17,7 @@ use OCP\Lock\LockedException;
 
 /**
  * Disaster recovery on a fresh Nextcloud installation (same major version): replace the
- * database, restore the data directory and merge the backed-up config.php, see PLAN.md 3.7.
+ * database, restore the data directory and merge the backed-up config.php (docs/DISASTER-RECOVERY.md).
  *
  * In place ($inPlace) it puts a running installation back as the snapshot had it: files that
  * are already right stay (by size and time, with $compareContent by content too), what was made

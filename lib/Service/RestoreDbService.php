@@ -19,7 +19,7 @@ use OCP\Lock\LockedException;
  * Only the database of a restore point, or a part of it (occ backup:restore:db): list its
  * tables, write tables to files to read, or put rows of some tables back on this running
  * installation. For a repair after a failed update or a mistake in one table, without a full
- * restore. See PLAN.md 1.2.0 item 10.
+ * restore.
  */
 final class RestoreDbService {
 	/** Held while rows are put back, for the whole installation: see restoreLocked() */

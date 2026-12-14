@@ -1,8 +1,9 @@
 # Changelog
 
 All notable changes to NG Backup are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows the stages in
-`PLAN.md` section 9. The `<version>` in `appinfo/info.xml` is plain SemVer-numeric on purpose:
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows the stages
+0.1.0-alpha (public testing on a copy of production), 0.9.0-beta (alongside the regular backup in
+production), 1.0.0-rc (bug fixes only) and 1.0.0 (stable), with new features from 1.2.0 on. The `<version>` in `appinfo/info.xml` is plain SemVer-numeric on purpose:
 the app store accepts a `-beta` suffix, but Nextcloud servers then only offer the release on the
 beta/daily update channel, which would hide the app from most admins. The stability stage is
 instead carried by the app description, the git tag, the release, and this file.
@@ -718,7 +719,7 @@ listed in the README.
 See "Known limitations" in the README: memory use on very large instances, never two servers
 writing to one location, removing a passphrase slot does not revoke access, no rollback detection
 before a disaster recovery, and a few smaller points. None of them block the road to 1.0.0; they
-are on the backlog in `PLAN.md`.
+are on the backlog.
 
 ## [0.1.0-alpha.1] - 2026-10-05
 

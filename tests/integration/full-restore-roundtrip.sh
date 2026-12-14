@@ -1,7 +1,7 @@
 #!/bin/bash
 # Disaster recovery: occ backup:key:import + backup:target:add + backup:restore:full on a
 # SECOND, fresh Nextcloud instance that never saw the first one, sharing only the backup
-# location (a local directory, bind-mounted into both containers) -- see PLAN.md 3.7.
+# location (a local directory, bind-mounted into both containers).
 # Usage: full-restore-roundtrip.sh <nextcloud-image-tag> [sqlite|pgsql|mysql] [legacy|sftp|salvage|salvage-files|to-pgsql|to-mysql|to-sqlite|no-kit]
 #   e.g. full-restore-roundtrip.sh 35-apache pgsql
 # With "no-kit" the recovery kit is gone: backup:target:add takes the key from the location with

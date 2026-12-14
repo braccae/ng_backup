@@ -8,7 +8,7 @@ see "Storage backend experiences" below — that requirement comes from files_ex
 ng_backup, and applies to any Nextcloud app that writes to an SMB share.)
 
 **Status: 1.3.0, stable.** Disaster recovery has been tested on real installations (see "Tested
-disaster recoveries" below). See "Known limitations" below, `PLAN.md` for the design and
+disaster recoveries" below). See "Known limitations" below and
 `docs/HOWTO.md` for a step-by-step guide from setup to a tested restore. Server lost? See
 `docs/DISASTER-RECOVERY.md`.
 
@@ -317,8 +317,8 @@ Contributions welcome via PR — add what you ran into with your own provider.
 - **NFS is not a files_external backend at all.** Mount the NFS export on the server yourself
   (e.g. via `/etc/fstab` or a systemd `.mount` unit) and point ng_backup's `local` backend at the
   mount point; ng_backup never mounts or unmounts anything on its own, so an NFS mount dropping
-  mid-run behaves like any other local-path failure (the run resumes). See PLAN.md 3.5 for why NFS
-  can't be driven from PHP directly.
+  mid-run behaves like any other local-path failure (the run resumes). PHP has no NFS client of
+  its own, so NFS can't be driven from PHP directly.
 
 ## Roadmap
 
@@ -376,7 +376,7 @@ On the backlog; know them before you rely on NG Backup:
   `config.php`) is not supported: a backup refuses to start there. Folders mounted through the
   External storage app are not in the data directory and are **not included**, without a warning.
   Back them up separately. On the roadmap: reading files through Nextcloud's storage layer, which
-  covers both, with external mounts optional per mount (`PLAN.md` section 3.4).
+  covers both, with external mounts optional per mount.
 - **Very large instances** (well over 1 TB, millions of files): the blob index, the list of
   blobs in use during a cleanup, and per-user export manifests are held in memory, so memory use
   grows with the number of stored blocks (a backup with 400,000 blocks fits in 160 MB). Reports from
