@@ -63,6 +63,20 @@ paid help without a contract, for example to restore a backup after a crash:
 - A storage location: S3 or compatible, SFTP, WebDAV, SMB (needs the PHP `smbclient` extension,
   see below), FTP or a local path.
 
+## Recommended settings
+
+- **Keep file versions long enough.** NG Backup backs up the older versions of files
+  (`files_versions`) as Nextcloud keeps them, so a restore point holds no versions that Nextcloud
+  had already removed. With `versions_retention_obligation` set to `auto, 30`, for example, every
+  version older than 30 days is gone. We recommend `auto, 90`: recent
+  versions are thinned out as usual (one per hour, then one per day, then one per week) and
+  versions are removed after 90 days. There is no setting for this in the web interface; set it
+  with
+  `occ config:system:set versions_retention_obligation --value="auto, 90"`.
+  `90, 90` keeps every version for 90 days without thinning, at the cost of more space. In every
+  mode Nextcloud removes versions earlier when a user runs out of space. See the
+  [Nextcloud documentation on file versioning](https://docs.nextcloud.com/server/latest/admin_manual/configuration_files/file_versioning.html).
+
 ## Quick start
 
 ```
