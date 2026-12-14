@@ -7,8 +7,8 @@ installations and hosted Nextcloud. (Choosing SMB as a storage backend is the on
 see "Storage backend experiences" below — that requirement comes from files_external, not from
 ng_backup, and applies to any Nextcloud app that writes to an SMB share.)
 
-**Status: 1.2.1, stable.** Disaster recovery has been tested on real installations (see "Tested
-disaster recoveries" below). See "Known limitations" below, `PLAN.md` for the design and
+**Status: 1.3.0, stable.** Disaster recovery has been tested on real installations (see "Tested
+disaster recoveries" below). See "Known limitations" below and
 `docs/HOWTO.md` for a step-by-step guide from setup to a tested restore. Server lost? See
 `docs/DISASTER-RECOVERY.md`.
 
@@ -16,8 +16,10 @@ If you like NG Backup, don't forget to give the app a star in the
 [app store](https://apps.nextcloud.com/apps/ng_backup) and this repository a star on GitHub!
 
 License: AGPL-3.0-or-later. Developed and sponsored by [Ensembia](https://www.ensembia.com).
-Need help restoring a backup after a crash? Ensembia offers paid restore assistance:
-[www.ensembia.com](https://www.ensembia.com).
+NG Backup stays free and open source, with no paid-only features: everyone has the same app. Support is
+optional. Ensembia offers support contracts and
+paid help without a contract, for example to restore a backup after a crash:
+[support plans and prices](https://www.ensembia.com/en/ng-backup/).
 
 ## How it works
 
@@ -35,6 +37,10 @@ Need help restoring a backup after a crash? Ensembia offers paid restore assista
   SMB carried on through the nightly AIO update, which restarts every container.
 - Restores go through Nextcloud, so overwritten files keep their old content as a version and
   removed files go to the trash.
+- A restore point can be checked from the web interface: **Verify** (is all its data on the
+  location) and **Verify deep** (also download and decrypt all of it), and once a week per location
+  if you turn it on. Monitoring tools can read the state of the backups from a read-only address
+  with a key of its own, off until you create the key.
 
 ## Requirements
 
@@ -105,8 +111,10 @@ All backups of an installation are encrypted with one master key.
   a single slot is possible, but then that one passphrase is a single point of failure.
 - When a holder leaves, give their slot a new passphrase (`occ backup:key:slot:replace`), download
   the new kit and confirm it. Note: an old kit together with the old passphrase still opens the
-  same master key; to revoke it completely, start new locations with a new key. This is noted on
-  the backlog and will be addressed in a future version (key rotation).
+  same master key; to revoke it completely, start new locations with a new key. Until revoking
+  a holder is there (planned for 2.0.0), also change the password or keys of each location (and
+  enter them with `occ backup:target:edit`): an old kit is of no use without access to the
+  location (but a copy of the location that person already made stays readable with it).
 - Downloading the kit, and every change to the slots, requires the administrator's password, is
   written to the audit log and is announced to all administrators.
 
@@ -181,17 +189,23 @@ server's host keys.
 ## Restore
 
 - **Files and folders** of a user: in the web interface or `occ backup:restore`, into a new folder
-  ("Restored <date>"), merged into the original place, or replacing it. With server-side
+  ("Restored <date>"), merged into the original place, or replacing it. Several files and folders
+  of one folder can be ticked and restored in one go. With server-side
   encryption (master key, the default) the files come back readable from 1.1.1 on; see Known
   limitations for per-user keys.
 - **Deleted files and older versions** of a user: in the web interface or `occ backup:restore`, into
   a new folder in the user's files.
 - **Team folders**: their files, in the web interface or `occ backup:restore`, in the same three
-  modes. Their deleted files and versions are on the roadmap.
+  modes. Their deleted files and older versions into a new folder in the Team folder.
 - **Raw restore** of any path (for example `config/`) to a local directory: `occ backup:restore ... --to-directory=DIR`.
 - **Whole server** (disaster recovery onto a fresh installation): `occ backup:restore:full`, see
   [docs/DISASTER-RECOVERY.md](docs/DISASTER-RECOVERY.md). It runs in maintenance mode, so that
   nobody and no background job writes into the instance while it is being replaced.
+- **The running server back to a restore point** (after a failed upgrade, ransomware or a large
+  mistake): `occ backup:restore:full --in-place`. First a pinned safety backup, so it can be undone;
+  files that are already right are not downloaded again; files made since are moved aside, not
+  deleted (changed files are overwritten: their newer content is in the safety backup). See the
+  how-to, section 9.
 - **Only the database**, or some rows of some tables (for example after an update that failed):
   `occ backup:restore:db`, to CSV files or back into the running instance. See the how-to.
 - **One user** (account, settings, files, calendars, contacts via user_migration): `occ backup:user:backup` and
@@ -199,8 +213,8 @@ server's host keys.
 
 **Without shell access** (a hosted Nextcloud where you cannot run `occ`): files and folders can be
 restored in the web interface. Restoring a whole user or the whole server needs `occ`, so on such
-hosting it is something your provider (or whoever has shell access) runs. A restore mode that
-works without maintenance mode, and so from the web interface, is on the roadmap.
+hosting it is something your provider (or whoever has shell access) runs. Restoring the whole server
+from the web interface is on the roadmap.
 
 ## Tested disaster recoveries
 
@@ -291,7 +305,11 @@ Contributions welcome via PR — add what you ran into with your own provider.
   restore at about 28 MiB/s. Over a long line SMB waits for an answer to each request: from
   Canada to a Storage Box in Germany (130 ms) about 2.6 MiB/s for a backup and 1.6 MiB/s for a
   restore, and connecting a location with an existing backup reads its index at about one file a
-  second. SMB is meant for a local network; use SFTP or S3 for a location far away. When
+  second (measured 2026-10-21, with 1.0.0). Since then reads go 8 MiB at a time (1.0.2: a full
+  restore from that Storage Box ran at 7-13 MiB/s), index files are read in fewer round trips, and
+  since 1.3.0 a backup writes 8 MiB at a time: with a 130 ms delay a test backup of 256 MiB took 66 s
+  instead of 120 s. SMB is still meant for a local network; for a location far away, SFTP or S3 is
+  faster, as they can have several requests in flight at once. When
   `pecl install smbclient` fails (pecl.php.net was unreachable for hours on 2026-10-21), the
   extension builds from its source: `libsmbclient-php` on GitHub, `phpize && ./configure && make
   && make install`, then `docker-php-ext-enable smbclient`.
@@ -299,8 +317,8 @@ Contributions welcome via PR — add what you ran into with your own provider.
 - **NFS is not a files_external backend at all.** Mount the NFS export on the server yourself
   (e.g. via `/etc/fstab` or a systemd `.mount` unit) and point ng_backup's `local` backend at the
   mount point; ng_backup never mounts or unmounts anything on its own, so an NFS mount dropping
-  mid-run behaves like any other local-path failure (the run resumes). See PLAN.md 3.5 for why NFS
-  can't be driven from PHP directly.
+  mid-run behaves like any other local-path failure (the run resumes). PHP has no NFS client of
+  its own, so NFS can't be driven from PHP directly.
 
 ## Roadmap
 
@@ -308,21 +326,42 @@ What is planned, without dates. Ideas and votes are welcome in the
 [issues](https://github.com/dillardblom/ng_backup/issues); if something you need is listed here,
 a 👍 on its issue helps decide what comes first.
 
-**1.3.0**
-- Restoring the deleted files and older versions of a Team folder.
-- Faster SMB locations: larger blocks, and reading ahead during a restore.
-- A support button in the app: NG Backup stays open source and free to use; support is optional,
-  through Nextcloud enterprise support or directly from Ensembia.
-- A full restore onto the existing installation, without first installing a fresh Nextcloud, in a
-  restore mode of its own instead of maintenance mode, so that it can also run from the web
-  interface (for hosted Nextcloud without shell access).
-
-**Later**
+**1.4.0**
 - Users restoring their own files from the Files app, if the administrator turns it on (off by
   default). Users can only read the backups, never change or remove them.
 - Folders mounted through the External storage app (SFTP, SMB, WebDAV, S3, local or NFS), optional
   per mount, and primary object storage (see Known limitations).
+- Faster backups and restores over a long line, and faster restores from SFTP: several requests or
+  connections at a time, reading and uploading at the same time.
+
+**1.5.0**
+- The running server back to a restore point from the web interface, in a restore mode of its own
+  instead of maintenance mode (for hosted Nextcloud without shell access).
+- Folders of your own to leave out of the backup (for example a temporary work folder in the data
+  directory), next to the ones NG Backup always leaves out.
+- Exporting each user automatically on the regular schedule, next to the export on request.
+
+**2.0.0**
+- **Revoking a holder who leaves**, without a new key for all data:
+  - A choice per installation: one passphrase opens the backups, as now (fits a small installation
+    with one administrator), or the recovery key is split in parts and two or more of them are
+    needed (safer, but a disaster recovery then needs two people). When a holder leaves, new parts
+    are handed out for the same key and the old part no longer works.
+  - Re-encrypting the backups in the background, for when someone has seen the key itself (after a
+    disaster recovery, or with root access to the server).
+
+  Until then, an old recovery kit with the old passphrase still opens the backups, also after
+  `occ backup:key:slot:replace`; also change the location's password or keys (see "The backup key,
+  passphrases and the recovery kit").
 - An option not to keep the backup key on the location (the recovery kit is then the only copy).
+
+**Later**
+- Less memory on very large instances (well over 1 TB, millions of files).
+- Location passwords from a file or an environment variable instead of the command line.
+- Detecting a location that was rolled back to an older state, also on a fresh server.
+- Stopping two servers from writing to the same location, instead of only warning against it.
+- Smaller items: removing packs without an index, temporary restore files no longer in the user's
+  trash, and apps from outside the app store (`custom_apps`) in the backup.
 
 ## Known limitations
 
@@ -337,7 +376,7 @@ On the backlog; know them before you rely on NG Backup:
   `config.php`) is not supported: a backup refuses to start there. Folders mounted through the
   External storage app are not in the data directory and are **not included**, without a warning.
   Back them up separately. On the roadmap: reading files through Nextcloud's storage layer, which
-  covers both, with external mounts optional per mount (`PLAN.md` section 3.4).
+  covers both, with external mounts optional per mount.
 - **Very large instances** (well over 1 TB, millions of files): the blob index, the list of
   blobs in use during a cleanup, and per-user export manifests are held in memory, so memory use
   grows with the number of stored blocks (a backup with 400,000 blocks fits in 160 MB). Reports from
@@ -390,7 +429,7 @@ On the backlog; know them before you rely on NG Backup:
 | `backup:pin`, `backup:note` | keep a restore point, a note you can change later |
 | `backup:pause-jobs` | whether heavy background jobs of other apps pause during a backup |
 | `backup:verify` | checksum audit of a restore point (`--deep` downloads and decrypts everything) |
-| `backup:restore:full` | whole-server restore onto a fresh installation (after `backup:key:import`) |
+| `backup:restore:full` | whole-server restore onto a fresh installation (after `backup:key:import`), or with `--in-place` this running installation back to a restore point |
 | `backup:restore:db` | only the database: list its tables, write them to CSV, or put rows of some tables back |
 | `backup:key:import` | import a recovery kit on a fresh installation |
 | `backup:user:backup`, `backup:user:list`, `backup:user:restore` | one user via user_migration (asks before installing it); list the exports |

@@ -85,6 +85,9 @@
 				:helper-text="form.maxGb ? t('ng_backup', 'Backups stop at this size; administrators are warned at 80%.') : t('ng_backup', 'Empty = unlimited: everything stored is billed by your provider, and nothing stops a backup that keeps growing.')" />
 			<NcTextField v-if="backend?.id === 'amazons3'" v-model="form.uploads" type="number" min="1" max="4" :label="t('ng_backup', 'Uploads at once')"
 				:helper-text="t('ng_backup', '1 to 4. More is faster over a long line or a slow connection; each upload holds a pack of 32 MB in memory.')" />
+			<NcCheckboxRadioSwitch v-model="form.verifyWeekly">
+				{{ t('ng_backup', 'Check the newest restore point every week: whether all its data is on the location (only the index and the list of files are downloaded)') }}
+			</NcCheckboxRadioSwitch>
 			<div v-if="newKeys" class="ngb-keys">
 				<template v-if="newKeys.error">
 					<span class="ngb-err">{{ t('ng_backup', 'The server\'s host keys could not be read: {error}', { error: newKeys.error }) }}</span>
@@ -138,7 +141,7 @@ const tests = reactive({})
 const testing = reactive({}) // locations whose test runs now: a test with the host key scan takes 5 s or more
 const keys = reactive({}) // host keys per location, after a test (SFTP)
 const newKeys = ref(null) // host keys of the server of a location being added (SFTP): { server, pin, error }
-const form = reactive({ name: '', path: 'ng_backup', options: {}, maxGb: '', uploads: '2' })
+const form = reactive({ name: '', path: 'ng_backup', options: {}, maxGb: '', uploads: '2', verifyWeekly: false })
 
 const matches = (k) => k.server.some((key) => k.pinned.includes(key.fingerprint))
 const unpinned = (k) => k.server.filter((key) => !k.pinned.includes(key.fingerprint))
@@ -203,7 +206,7 @@ async function startAdd() {
 	error.value = ''
 	editing.value = null
 	newKeys.value = null
-	Object.assign(form, { name: '', path: 'ng_backup', options: {}, maxGb: '', uploads: '2' })
+	Object.assign(form, { name: '', path: 'ng_backup', options: {}, maxGb: '', uploads: '2', verifyWeekly: false })
 	backend.value = null
 	adding.value = true
 	try {
@@ -223,7 +226,7 @@ async function startEdit(target) {
 		backend.value = backends.value.find((b) => b.id === settings.backend) ?? null
 		auth.value = backend.value?.auth.find((a) => a.id === settings.auth) ?? null
 		Object.assign(form, { name: settings.name, path: settings.path, options: Object.fromEntries(Object.entries(settings.options).map(([k, v]) => [k, v ?? ''])),
-			maxGb: target.maxBytes ? String(+(target.maxBytes / 1073741824).toFixed(2)) : '', uploads: String(target.uploads ?? 2) })
+			maxGb: target.maxBytes ? String(+(target.maxBytes / 1073741824).toFixed(2)) : '', uploads: String(target.uploads ?? 2), verifyWeekly: target.verifyWeekly })
 		await nextTick()
 		prefilling = false
 		editing.value = target
@@ -256,6 +259,8 @@ async function save() {
 			if (backend.value.id === 'amazons3' && uploads !== editing.value.uploads) {
 				await api.setTargetUploads(editing.value.id, uploads)
 			}
+			// always sent: after a save whose answer was lost, the form's old value says nothing
+			await api.setTargetVerify(editing.value.id, form.verifyWeekly)
 			delete tests[editing.value.id]
 			delete keys[editing.value.id]
 		} else {
@@ -281,12 +286,12 @@ async function save() {
 			if (newKeys.value?.pin && newKeys.value.server.length) {
 				options.host_key_fingerprints = newKeys.value.server.map((key) => key.fingerprint)
 			}
-			await api.addTarget({ name: form.name, backend: backend.value.id, auth: auth.value.id, options, path: form.path, maxGb, uploads: backend.value.id === 'amazons3' ? uploads : null })
+			await api.addTarget({ name: form.name, backend: backend.value.id, auth: auth.value.id, options, path: form.path, maxGb, uploads: backend.value.id === 'amazons3' ? uploads : null, verifyWeekly: form.verifyWeekly })
 			newKeys.value = null
 		}
 		adding.value = false
 		editing.value = null
-		Object.assign(form, { name: '', path: 'ng_backup', options: {}, maxGb: '', uploads: '2' })
+		Object.assign(form, { name: '', path: 'ng_backup', options: {}, maxGb: '', uploads: '2', verifyWeekly: false })
 		emit('changed')
 	} catch (e) {
 		error.value = e?.message || ''

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Per-user backup/restore round trip via user_migration (optional dependency, see PLAN.md 3.8):
+# Per-user backup/restore round trip via user_migration (optional dependency):
 # occ backup:user:backup / occ backup:user:restore --mode=as-backup|replace.
 # Usage: user-roundtrip.sh "<command prefix to run occ/php as the web user>" <datadir> [target-args]
 #   e.g. user-roundtrip.sh "docker exec -u www-data ngb-nc35-pgsql" /var/www/html/data

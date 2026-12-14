@@ -10,6 +10,7 @@ namespace OCA\NgBackup\Command;
 use OCA\NgBackup\Db\Run;
 use OCA\NgBackup\Db\RunMapper;
 use OCA\NgBackup\Service\BackupService;
+use OCA\NgBackup\Service\VerifyRunService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -20,13 +21,14 @@ final class CancelRun extends Command {
 	public function __construct(
 		private RunMapper $runs,
 		private BackupService $backups,
+		private VerifyRunService $verify,
 	) {
 		parent::__construct();
 	}
 
 	protected function configure(): void {
 		$this->setName('backup:cancel')
-			->setDescription('Stop a running backup')
+			->setDescription('Stop a running backup, or a check started in the web interface or on a schedule')
 			->addArgument('run', InputArgument::REQUIRED, 'Run number, as shown by backup:status')
 			->setHelp("No new step of the run starts; the step in progress finishes first (usually within a
 "
@@ -51,15 +53,16 @@ final class CancelRun extends Command {
 			$output->writeln("<error>There is no run $id.</error>");
 			return 1;
 		}
-		if ($run->getKind() !== BackupService::KIND_FULL) {
-			$output->writeln("<error>Run $id is not a backup; only backups can be cancelled.</error>");
+		$check = $run->getKind() === VerifyRunService::KIND;
+		if ($run->getKind() !== BackupService::KIND_FULL && !$check) {
+			$output->writeln("<error>Run $id is not a backup or a check; only those can be cancelled.</error>");
 			return 1;
 		}
-		if ($run->getStatus() === Run::RUNNING) {
+		if ($run->getStatus() === Run::RUNNING && !$check) {
 			$output->writeln("Waiting for the current step of run $id to finish...");
 		}
 		try {
-			$run = $this->backups->cancel($run);
+			$run = $check ? $this->verify->cancel($run->getId()) : $this->backups->cancel($run);
 		} catch (\RuntimeException $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
 			return 1;

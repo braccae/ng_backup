@@ -37,7 +37,12 @@ final class Browse extends Command {
 
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		try {
-			$items = $this->restore->browse($this->targets->get($input->getArgument('target')), $input->getArgument('snapshot'), (string)$input->getArgument('path'));
+			$target = $this->targets->get($input->getArgument('target'));
+			$snapshotId = (string)$input->getArgument('snapshot');
+			$path = (string)$input->getArgument('path');
+			$items = $this->restore->browse($target, $snapshotId, $path);
+			// The older versions of a Team folder are kept per file number: the path of each file next to it
+			[$items, $namesError] = $this->restore->versionLabels($target, $snapshotId, $path, $items);
 		} catch (\Throwable $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
 			return 1;
@@ -46,8 +51,11 @@ final class Browse extends Command {
 			$output->writeln('Nothing here.');
 			return 0;
 		}
+		if ($namesError !== null) {
+			$output->writeln('<comment>The names of the files could not be read from the database in this snapshot: ' . $namesError . '</comment>');
+		}
 		$zone = $this->schedule->get()['timezone'];
-		$rows = array_map(fn ($i) => [$i['type'] === 'dir' ? $i['name'] . '/' : $i['name'], $this->size($i['size']),
+		$rows = array_map(fn ($i) => [($i['type'] === 'dir' ? $i['name'] . '/' : $i['name']) . (isset($i['label']) ? '  (' . $i['label'] . ')' : ''), $this->size($i['size']),
 			$i['type'] === 'dir' ? $i['files'] . ' files' : Format::time((int)$i['mtime'], $zone)], $items);
 		(new Table($output))->setHeaders(['name', 'size', "files / modified ($zone)"])->setRows($rows)->render();
 		return 0;

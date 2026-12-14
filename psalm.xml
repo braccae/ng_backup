@@ -20,7 +20,7 @@
 
     <!-- Interface-only stubs for Nextcloud's public API, not autoloaded at runtime: scanned for
          type resolution only, never reported on. lib/ must only use OCP\, never internal OC\
-         classes, since those differ between the supported Nextcloud versions (PLAN.md section 6). -->
+         classes, since those differ between the supported Nextcloud versions. -->
     <extraFiles>
         <directory name="vendor/nextcloud/ocp/OCP" />
         <directory name="vendor/nextcloud/ocp/NCU" />
@@ -35,9 +35,9 @@
         </MissingDependency>
         <UndefinedClass>
             <errorLevel type="suppress">
-                <!-- Provided by files_external at runtime; not a composer dependency (PLAN.md 3.5). -->
+                <!-- Provided by files_external at runtime; not a composer dependency. -->
                 <referencedClass name="OCA\Files_External\**" />
-                <!-- Provided by user_migration at runtime, an optional dependency (PLAN.md 3.8). -->
+                <!-- Provided by user_migration at runtime, an optional dependency. -->
                 <referencedClass name="OCA\UserMigration\**" />
             </errorLevel>
         </UndefinedClass>

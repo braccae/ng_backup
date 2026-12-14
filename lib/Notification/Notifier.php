@@ -37,10 +37,16 @@ final class Notifier implements INotifier {
 		$p = $notification->getSubjectParameters();
 		switch ($notification->getSubject()) {
 			case 'run_failed':
-				$notification->setParsedSubject($p['kind'] === 'restore'
-					? $l->t('Restore from %s failed', [$p['target']])
-					: $l->t('Backup to %s failed', [$p['target']]));
+				$notification->setParsedSubject(match ($p['kind']) {
+					'restore' => $l->t('Restore from %s failed', [$p['target']]),
+					'verify' => $l->t('The check of a restore point on %s could not be completed', [$p['target']]),
+					default => $l->t('Backup to %s failed', [$p['target']]),
+				});
 				$notification->setParsedMessage((string)($p['error'] ?? ''));
+				break;
+			case 'verify_problems':
+				$notification->setParsedSubject($l->t('The check of a restore point on %s found problems', [$p['target']]));
+				$notification->setParsedMessage($l->t('Some files in this restore point may not be restorable. Check another restore point as well, and the storage of this location. %s', [$p['error'] ?? '']));
 				break;
 			case 'run_warnings':
 				$notification->setParsedSubject($l->t('Backup to %1$s finished with warnings: %2$s unreadable, %3$s changed while being read', [$p['target'], $p['unreadable'], $p['changing']]));
@@ -74,6 +80,7 @@ final class Notifier implements INotifier {
 					'key_replaced' => $l->t('%1$s replaced the unused backup key %2$s by the key of existing backups, %3$s; download and confirm the new recovery kit', [$who, $p['old'] ?? '', $p['new'] ?? '']),
 					'target_removed' => $l->t('%1$s removed backup location %2$s', [$who, $p['target'] ?? '']),
 					'target_changed' => $l->t('%1$s changed the connection settings of backup location %2$s', [$who, $p['target'] ?? '']),
+					'monitoring_key_created' => $l->t('%s created a key for monitoring the backups', [$who]),
 					'schedule_off' => $l->t('%1$s turned off the schedule of backup location %2$s', [$who, $p['target'] ?? '']),
 					'append_only_off' =>$l->t('%1$s turned off append-only for backup location %2$s', [$who, $p['target'] ?? '']),
 					'retention_changed' => $l->t('%1$s changed the backup retention to %2$s', [$who, $p['policy'] ?? '']),

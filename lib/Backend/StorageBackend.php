@@ -145,6 +145,21 @@ final class StorageBackend implements IBackend, IReadsAhead, IUploadsAhead {
 		$this->mkdirs(dirname($target));
 		$writeTo = $this->atomicPut ? $target : $target . '.part-' . bin2hex(random_bytes(4));
 		try {
+			$sent = $this->smbPut($writeTo, $stream);
+			if ($sent !== null) {
+				// Over SMB the server confirmed every byte written: no stat of the size afterwards,
+				// and a native rename (each costs 3 round trips; files_external's rename more).
+				if (is_resource($stream)) {
+					fclose($stream);
+				}
+				if ($expected !== null && $sent !== $expected) {
+					throw new BackendException('Incomplete write for ' . $path);
+				}
+				if ($writeTo !== $target && !$this->smbRename($writeTo, $target) && !$this->storage->rename($writeTo, $target)) {
+					throw new BackendException('Cannot finalise ' . $path);
+				}
+				return;
+			}
 			if ($this->storage->instanceOfStorage(IWriteStreamStorage::class)) {
 				/** @var IWriteStreamStorage $s */
 				$s = $this->storage;
@@ -646,6 +661,111 @@ final class StorageBackend implements IBackend, IReadsAhead, IUploadsAhead {
 				$state->close($fh, $url);
 			}
 		})();
+	}
+
+	/**
+	 * Bytes per write over SMB (smbPut()). icewind's stream writes 1 MiB at a time and waits for
+	 * each; libsmbclient sends a large write as many requests at once. Over a line with a 130 ms
+	 * round trip: 4.0 MiB/s in 1 MiB writes, 15.2 MiB/s in 8 MiB writes, no more in larger ones
+	 * (measured 2026-12-11, Samba in a container behind netem). Without latency it makes no
+	 * difference.
+	 */
+	public const SMB_WRITE = 8 * 1048576;
+
+	/**
+	 * Write $stream to $abs over SMB, SMB_WRITE at a time straight through the native extension's
+	 * state of files_external's SMB storage. Returns the bytes the server confirmed; null when the
+	 * storage is not SMB through the extension, or its internals are not as expected: the usual
+	 * way writes it then. Throws when the file cannot be created or a write fails; put() then
+	 * removes what was written.
+	 *
+	 * @param resource $stream
+	 * @psalm-suppress UndefinedClass icewind/smb comes with files_external, not with this app
+	 */
+	private function smbPut(string $abs, $stream): ?int {
+		$handle = $this->smbHandle($abs);
+		if ($handle === null) {
+			return null;
+		}
+		[$state, $url] = $handle;
+		try {
+			/** @psalm-suppress MixedMethodCall the state is icewind's NativeState */
+			$fh = $state->create($url);
+		} catch (\Throwable $e) {
+			$this->smbReconnect();
+			throw new BackendException('Write failed for ' . $abs . ': ' . $e->getMessage(), 0, $e);
+		}
+		$written = false;
+		$sent = 0;
+		try {
+			while (!feof($stream)) {
+				$data = stream_get_contents($stream, self::SMB_WRITE);
+				if ($data === false) {
+					throw new BackendException('Read failed while writing ' . $abs);
+				}
+				for ($done = 0, $length = strlen($data); $done < $length;) {
+					/** @psalm-suppress MixedMethodCall */
+					$n = $state->write($fh, $done === 0 ? $data : substr($data, $done), $url);
+					if (!is_int($n) || $n <= 0 || $n > $length - $done) {
+						throw new BackendException('Write failed in ' . $abs);
+					}
+					$done += $n;
+				}
+				$sent += $length;
+			}
+			$written = true;
+		} catch (\Throwable $e) {
+			throw $e instanceof BackendException ? $e : new BackendException('Write failed for ' . $abs . ': ' . $e->getMessage(), 0, $e);
+		} finally {
+			try {
+				/** @psalm-suppress MixedMethodCall */
+				$closed = (bool)$state->close($fh, $url);
+			} catch (\Throwable) {
+				$closed = false;
+			}
+			if (!$written || !$closed) {
+				$this->smbReconnect(); // the usual way removes the partial file over a new connection
+			}
+		}
+		if (!$closed) {
+			throw new BackendException('Close failed for ' . $abs);
+		}
+		return $sent;
+	}
+
+	/**
+	 * Rename $from to $to over SMB straight through the native state (replacing $to: checked
+	 * against Samba, 2026-12-11), and forget what files_external's SMB storage remembers of both.
+	 * False when that is not possible or fails: the caller renames the usual way then, over a new
+	 * connection, which reports why.
+	 *
+	 * @psalm-suppress UndefinedClass icewind/smb comes with files_external, not with this app
+	 */
+	private function smbRename(string $from, string $to): bool {
+		$a = $this->smbHandle($from);
+		$b = $this->smbHandle($to);
+		if ($a === null || $b === null) {
+			return false;
+		}
+		try {
+			/** @psalm-suppress MixedMethodCall the state is icewind's NativeState */
+			$renamed = (bool)$a[0]->rename($a[1], $b[1]);
+		} catch (\Throwable) {
+			$renamed = false;
+		}
+		if (!$renamed) {
+			$this->smbReconnect(); // the usual rename then runs over a new connection, not a dead one
+		}
+		try {
+			(function (string $from, string $to): void {
+				/** @psalm-suppress UndefinedThisPropertyFetch, UndefinedMethod, MixedArrayAccess */
+				foreach ([$from, $to] as $path) {
+					unset($this->statCache[$this->buildPath($path)]);
+				}
+			})->call($this->storage, $from, $to);
+		} catch (\Throwable) {
+		}
+		return $renamed;
 	}
 
 	/**

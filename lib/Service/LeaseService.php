@@ -29,8 +29,13 @@ final class LeaseService {
 	) {
 	}
 
+	/** An id for acquire() or with(), for a caller that must know it before the lease exists. */
+	public static function newId(): string {
+		return bin2hex(random_bytes(16));
+	}
+
 	/** @return string lease id; throws LockedException when it conflicts with a live lease */
-	public function acquire(string $name, string $mode, int $ttl): string {
+	public function acquire(string $name, string $mode, int $ttl, ?string $id = null): string {
 		$guard = 'ng_backup/lease/' . $name;
 		$this->locking->acquireLock($guard, ILockingProvider::LOCK_EXCLUSIVE);
 		try {
@@ -47,7 +52,7 @@ final class LeaseService {
 			if ($modes !== [] && ($mode === self::EXCLUSIVE || in_array(self::EXCLUSIVE, $modes, true))) {
 				throw new LockedException($name);
 			}
-			$id = bin2hex(random_bytes(16));
+			$id ??= self::newId();
 			$qb = $this->db->getQueryBuilder();
 			$qb->insert('ngb_leases')->values([
 				'id' => $qb->createNamedParameter($id),
@@ -76,6 +81,15 @@ final class LeaseService {
 		$qb->executeStatement();
 	}
 
+	/** Release a lease from a shutdown function, after an error that ended the process (memory, time limit). */
+	public function releaseAfterFatalError(string $id): void {
+		@ini_set('memory_limit', (string)(memory_get_usage(true) + (64 << 20)));
+		while ($this->db->inTransaction()) {
+			$this->db->rollBack(); // or the release would go with it
+		}
+		$this->release($id);
+	}
+
 	/** Remove the shared leases on $name, for a caller that knows their holders were stopped. */
 	public function dropShared(string $name): void {
 		$qb = $this->db->getQueryBuilder();
@@ -96,11 +110,11 @@ final class LeaseService {
 		};
 	}
 
-	/** Run $fn($refresh, $id) under a lease; $refresh() can be called during long work, $id is the lease. */
-	public function with(string $name, string $mode, int $ttl, callable $fn): mixed {
-		$id = $this->acquire($name, $mode, $ttl);
+	/** Run $fn($refresh) under a lease; $refresh() can be called during long work. */
+	public function with(string $name, string $mode, int $ttl, callable $fn, ?string $id = null): mixed {
+		$id = $this->acquire($name, $mode, $ttl, $id);
 		try {
-			$result = $fn(fn () => $this->refresh($id, $ttl), $id);
+			$result = $fn(fn () => $this->refresh($id, $ttl));
 		} catch (\Throwable $e) {
 			try {
 				$this->release($id);

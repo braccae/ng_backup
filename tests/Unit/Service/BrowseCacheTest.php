@@ -45,6 +45,7 @@ class BrowseCacheTest extends TestCase {
 			rewind($fh);
 			return $fh;
 		});
+		$f->method('getContent')->willReturnCallback(fn () => $this->files[$name][0]);
 		$f->method('putContent')->willReturnCallback(function ($content) use ($name) {
 			$this->files[$name] = [(string)$content, $this->clock++];
 		});
@@ -214,5 +215,37 @@ class BrowseCacheTest extends TestCase {
 		$this->assertArrayHasKey(sha1('1/snap7') . '.gz', $this->files);
 		$this->assertArrayNotHasKey(sha1('1/snap1') . '.gz', $this->files);
 		$this->assertArrayNotHasKey(sha1('1/snap2') . '.gz', $this->files);
+	}
+
+	public function testNamesAreReadOnceAndKeptWithTheRestorePoint(): void {
+		$loads = 0;
+		$load = function () use (&$loads): array {
+			$loads++;
+			return [0 => 'zero.txt', 83 => 'Hist/tv.txt', 104 => 'ü ö/é.txt'];
+		};
+		$names = $this->cache()->names($this->target(1), 'snap', 'data/__groupfolders/7/versions', $load);
+		$this->assertSame([0 => 'zero.txt', 83 => 'Hist/tv.txt', 104 => 'ü ö/é.txt'], $names);
+		$again = $this->cache()->names($this->target(1), 'snap', 'data/__groupfolders/7/versions', $load);
+		$this->assertSame($names, $again);
+		$this->assertSame(1, $loads, 'the second time from the cache');
+		$file = sha1('1/snap') . '-names-' . sha1('data/__groupfolders/7/versions') . '.gz';
+		$this->assertArrayHasKey($file, $this->files, 'starts with the restore point, so it is removed with its listings');
+
+		$this->cache()->names($this->target(1), 'snap', 'data/__groupfolders/9/versions', $load);
+		$this->assertSame(2, $loads, 'another key is read of its own');
+
+		$this->files[$file][0] = 'damaged';
+		$this->assertSame($names, $this->cache()->names($this->target(1), 'snap', 'data/__groupfolders/7/versions', $load));
+		$this->assertSame(3, $loads, 'a damaged file is read again');
+
+		$this->assertSame([], $this->cache()->names($this->target(2), 'snap', 'x', fn (): array => []), 'none found');
+		$this->assertSame([], $this->cache()->names($this->target(2), 'snap', 'x', fn (): array => [5 => 'not read again']));
+	}
+
+	public function testNamesWithoutAppDataAreReadEachTime(): void {
+		$appData = $this->createMock(IAppData::class);
+		$appData->method('getFolder')->willThrowException(new \RuntimeException('no app data'));
+		$appData->method('newFolder')->willThrowException(new \RuntimeException('no app data'));
+		$this->assertSame([3 => 'a.txt'], (new BrowseCache($appData))->names($this->target(1), 'snap', 'k', fn (): array => [3 => 'a.txt']));
 	}
 }

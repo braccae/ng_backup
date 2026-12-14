@@ -17,7 +17,11 @@ occ backup:key:confirm -u <your-admin-uid> --code=<code shown> --confirm="Yes, I
   words work well) and keep it somewhere other than this server.
 - Optional: extra passphrases for other people with `occ backup:key:slot:add --label="..."`.
   Any one passphrase is enough to restore. Removing a slot later does not revoke access for someone
-  who kept an old kit and that passphrase (see "Known limitations" in the README).
+  who kept an old kit and that passphrase (see "Known limitations" in the README). When someone
+  who had a passphrase leaves, also change the password or keys of each location and enter them
+  with `occ backup:target:edit <location> -o password=...`: an old kit is of no use without access
+  to the location (but a copy of the location that person already made stays readable with it).
+  Revoking a holder without changing the key for all data is planned for 2.0.0.
 - The recovery kit (`/var/tmp/ng_backup-kit.json` above) is also required for disaster recovery. The web
   user writes it there; then move it off the server as root, next to the passphrase, and delete the
   copy in `/var/tmp`. The location holds the same encrypted key, but keep the kit anyway: if
@@ -89,12 +93,47 @@ Locations are backed up one after the other.
 
 ## 4. Check the backup regularly
 
+In the web interface: **Verify** next to a backup checks that all its data is on the location;
+**Verify deep** also downloads and decrypts all of it, which can take hours and may cost traffic. The
+check runs in the background and waits while a backup runs. The weekly cleanup of that location waits
+for the check; other locations are cleaned up as usual. The result is in the list of runs; administrators get a notification when there are problems.
+
+NG Backup can also do the quick check of the newest restore point every week. This is off by default.
+Turn it on in the form when you add a location. For a location you already have, also one from before
+version 1.3.0, choose **Edit** next to the location and turn it on there.
+
+With occ, in one go and with progress on the screen:
+
 ```
 occ backup:verify offsite <snapshot>          # shallow: all blocks are present
 occ backup:verify offsite <snapshot> --deep   # also downloads and decrypts every block
 ```
 
 Run the deep check at least once after setting up a location, and after changing it.
+
+### Monitoring
+
+A monitoring tool can read whether the backups are in order. Under **Settings**, **Monitoring**, create
+a key; it is shown once. The tool sends it in a header:
+
+```
+curl -H "NGB-Token: <key>" "https://cloud.example.com/ocs/v2.php/apps/ng_backup/api/v1/status?format=json"
+```
+
+```
+{"ocs": {"meta": {...}, "data": {"status": "ok", "locations": [{"name": "offsite",
+  "lastSuccessfulBackup": "2026-12-08T01:12:40Z", "size": 1099511627776, "lastBackupSuccessful": true}]}}}
+```
+
+- `status` is `nok` when the last backup to a location failed, when a location has had no successful
+  backup since the scheduled moment before the last one (with a daily schedule: after about two days),
+  or when there is no location. A location without a schedule is only `nok` after a failed backup.
+- `size` is the size in bytes of the files in that backup. `lastBackupSuccessful` is `null` before the
+  first backup.
+- Without the right key the answer is 401, also when monitoring is off. Nextcloud slows down an address
+  that keeps trying wrong keys.
+
+The details of a failure are only in the administration settings. Revoke or replace the key there too.
 
 ## 5. Restore files and folders
 
@@ -105,9 +144,11 @@ occ backup:browse offsite <snapshot>
 occ backup:restore offsite <snapshot> data/<uid>/files/Docs --mode=new-folder
 occ backup:restore offsite <snapshot> data/<uid>/files/Docs --mode=merge
 occ backup:restore offsite <snapshot> data/<uid>/files/Docs --mode=replace
+occ backup:restore offsite <snapshot> data/<uid>/files/Docs/plan.odt data/<uid>/files/Docs/Photos
 occ backup:restore offsite <snapshot> data/<uid>/files_trashbin/files
 occ backup:restore offsite <snapshot> data/<uid>/files_versions/Docs
 occ backup:restore offsite <snapshot> data/__groupfolders/<id>/files/Plans --mode=merge
+occ backup:restore offsite <snapshot> data/__groupfolders/<id>/trash
 occ backup:restore offsite <snapshot> config --to-directory=/var/tmp/restore-config
 ```
 
@@ -122,6 +163,20 @@ occ backup:restore offsite <snapshot> config --to-directory=/var/tmp/restore-con
 - Team folders: `data/__groupfolders/<id>/files/...` (or `data/__groupfolders/<id>/...` for a Team
   folder without separate storage), in all three modes. NG Backup writes through the files of a
   member who can change files in it, so versions and the trash work as for user files.
+- The deleted files and older versions of a Team folder: `data/__groupfolders/<id>/trash` and
+  `data/__groupfolders/<id>/versions` (without separate storage: `data/__groupfolders/trash/<id>` and
+  `data/__groupfolders/versions/<id>`). They go into a new folder in the Team folder, as for a user.
+  The Team folder keeps older versions in a folder per file, named with a number. The Restore page
+  and `occ backup:browse` show the path of the file next to that number (the page also shows each
+  version by its date); the first time you open that folder of a restore point, this is read from the database in
+  it, which can take a while on a large server. Choose one, or all versions. In the new folder each version is under the path of its file. NG Backup reads that path
+  from the database in the restore point. A version of a file that was already deleted at the time of
+  the backup gets the name `file <number> (version <date>)`.
+- Several files and folders: on the Restore page, tick them in the open folder (or tick
+  **Select all**), or give several paths to `occ backup:restore`. They must be in the same folder.
+  They are restored in one go, with one mode. With `new-folder` they all go into the same new
+  folder; with `replace` only the content of the selected folders is replaced, and what is next to
+  them in the folder stays. Opening another folder clears the selection.
 - `--to-directory`: writes raw files to a local directory (for example `config/`).
 
 ## 6. Only the database
@@ -135,7 +190,8 @@ full restore would undo far too much:
 - looking up how something was at an earlier moment (an old setting, an old share), without
   changing anything.
 
-Not for: files (section 5), a whole user (section 7), or a server that is lost (section 8).
+Not for: files (section 5), a whole user (section 7), a server that is lost (section 8), or the
+whole running server back to a restore point (section 9).
 
 ### How it works
 
@@ -332,7 +388,186 @@ Stuck? [Ensembia](https://www.ensembia.com), the developer of NG Backup, offers 
 restoring a backup after a crash. You keep your passphrase to yourself: it is never needed by
 anyone helping you.
 
-## 9. Retention
+## 9. Put the running server back to a restore point
+
+After a failed upgrade, ransomware, or a large mistake, the whole installation can go back to a
+restore point on the server itself: the database, the files of all users and `config.php`. No new
+installation is needed. Only with `occ`, on the server.
+
+Smaller repairs have their own way, and undo far less: files and folders (section 5), the
+database or part of it (section 6), one user (section 7).
+
+### What users lose
+
+Everything since the restore point, for everyone: new users and their files, shares, calendar
+items and contacts, chat messages, changed passwords and settings, and changes to files. Files
+made since are kept aside (step 4 under "What happens"), but not where users can see them. Users who logged in
+since may have to log in again. Tell them before you start.
+
+Desktop and phone apps can react in different ways. They can fetch the older versions and remove
+files made since from the computers. They can also notice that the server went back in time, keep
+their own newer copies and upload them again, or make conflict copies; the desktop app may ask
+the user what to do. Check a few computers afterwards. The files made since are still in the
+folder of step 4 under "What happens".
+
+### Before you start
+
+1. **Fix the cause first.** After a failed upgrade, put back the Nextcloud version the restore
+   point was made with if the major version changed (Nextcloud 34 to 35, for example): the restore
+   needs the same major version, and the same table prefix. It checks this, and the tables, before
+   it changes anything. After ransomware: find out how it got in, close that, and make
+   sure it is no longer active, on the server and on users' computers that sync. A computer that
+   still has it uploads encrypted files again after the restore.
+2. **Pick the restore point**: the last one before the problem.
+   ```
+   occ backup:list offsite
+   ```
+   The restore point's date is in the third column; its id in the second. Planning a risky
+   change? Make a restore point with a label of your own first (`occ backup:run offsite -l
+   before-upgrade`), so you can find it here. Check that the newest restore point has your label:
+   if a backup was already running, the command finishes that one instead.
+3. **Ask users to stop working**, from now until the end, and tell them what they lose (above).
+4. **Safety backup or not.** By default a backup of the installation as it is now is made first,
+   so that the restore can be undone. It usually takes as long as a normal backup. Leave it out
+   (`--no-safety-backup`) only when the current state has no value:
+   - **After ransomware**: every encrypted file counts as changed, so a safety backup uploads
+     all of them again. That takes as long as a first backup, and needs that much space on the
+     location.
+   - When you know that nothing since the restore point needs to be kept.
+
+   Without it, the restore cannot be undone. Files changed since the restore point are then
+   overwritten without a copy.
+5. **Room**: files that are not already as in the restore point are downloaded to the server,
+   so the data directory needs room for them. Files moved aside stay on the same disk and take
+   no extra room.
+
+### Run it
+
+```
+occ backup:restore:full offsite <snapshot> --in-place
+```
+
+After ransomware, or any change you do not trust, add `--compare-content` (see step 5 under
+"What happens").
+
+The command asks for confirmation. In a script, add `--no-interaction`.
+
+The output looks like this (shortened):
+
+```
+Safety backup of this installation as it is now, so that this restore can be undone ...
+      14s  files  files 1840, uploaded 12.4 MiB
+Safety backup done: 9bb788c24746fc56c0a5defe0530d3f6, pinned so that a cleanup keeps it.
+  To undo this restore: occ backup:restore:full offsite 9bb788c2... --in-place --no-safety-backup --compare-content
+  When it is no longer needed: occ backup:pin --unpin offsite 9bb788c2...
+Nextcloud is in maintenance mode while the restore runs; it is switched off when the restore completes.
+Moving 23 files and folders that are not in the restore point to /var/www/html/data/ngb-moved-20261211-005036-2680d2d2
+Database restored (171 tables, 0 unchanged), config merged (38 keys), 1832 data files restored.
+Made since the restore point, moved aside (not deleted): 14 files and 9 folders, in /var/www/html/data/ngb-moved-20261211-005036-2680d2d2
+Next: occ maintenance:repair (and occ upgrade first if occ status says Nextcloud needs one).
+```
+
+**Write down the safety backup's id** (`Safety backup done: ...`): you need it to undo the restore.
+`occ backup:list` also shows it, pinned, with the label "Before restoring ...".
+
+### What happens
+
+1. **Safety backup**, unless left out. A backup that is already running is finished first.
+   Nextcloud is still in normal use while it runs: that is why users must stop first (step 3 under
+   "Before you start"). If the safety backup cannot read some files, the restore does not start:
+   fix their permissions, or restore without it.
+2. **Maintenance mode** for the rest of the restore.
+3. **Database** back to the restore point.
+4. **Files and folders made since the restore point** are moved, not deleted, to
+   `ngb-moved-<date>-<time>-<snapshot>` in the data directory. What a backup leaves out stays,
+   also inside a new folder. Files with names a backup cannot store stay too, unless they are in a
+   folder made since: that folder is moved as a whole, with them. What the backup
+   could not read stays too, as far as the restore point lists it by name: at most 50. When it
+   could not read more, the command says so, and the others may be among the moved files. With a
+   restore point made before 1.1.0, new folders stay (empty) and only the new files in them are
+   moved.
+5. **Files**: a file with the same size and modification time as in the restore point stays and
+   is not downloaded again; the others come from the location. After a failed upgrade that is a
+   few minutes, not hours. With `--compare-content`, those files are also read and compared with
+   the restore point, so a file that was changed but kept its size and time is restored too. That
+   reads every file once, which takes longer.
+6. **config.php**: the settings of the restore point are put back, except the database connection
+   and the data directory. Settings added since stay.
+7. **Maintenance mode off**.
+
+Not changed: what a backup leaves out (previews, logs, caches, temporary uploads), NG Backup's own
+settings, backup locations and folders (`ngb-moved-...`, `ngb-salvage-...`), and everything
+outside the data directory and `config.php`, such as the Nextcloud program files and apps.
+
+### Afterwards
+
+1. If `occ status` says that Nextcloud needs an upgrade (the restore point is from an older minor
+   version), run `occ upgrade`. Then `occ maintenance:repair`.
+2. Log in and check a few users: their files, a share, the calendar.
+3. Look in the `ngb-moved-...` folder. To give a user back a file from it, move it into that
+   user's files and let Nextcloud see it:
+   ```
+   mkdir -p /var/www/html/data/alice/files/Projects
+   mv -n /var/www/html/data/ngb-moved-.../alice/files/Projects/Report.docx /var/www/html/data/alice/files/Projects/
+   chown -R www-data:www-data /var/www/html/data/alice/files/Projects
+   occ files:scan alice
+   ```
+   Use your own data directory and web server user. `mkdir -p` is for a folder that was new
+   and was moved as a whole; `mv -n` does not overwrite a file the restore put back. Is the file
+   still in the `ngb-moved-...` folder after it? Then a file of that name is already there: move
+   it under another name. Files of a
+   user made since the restore point cannot go back this way: that user no longer exists. Create
+   the user again first, or give the files to someone else. The folder is in later backups
+   too, so remove it when nothing in it is needed any more.
+4. When you are sure you will not go back, unpin the safety backup, so that the retention policy
+   can remove it in time:
+   ```
+   occ backup:pin --unpin offsite <safety backup>
+   ```
+
+### Undo it
+
+Run the command that the restore printed, with the safety backup:
+
+```
+occ backup:restore:full offsite <safety backup> --in-place --no-safety-backup --compare-content
+```
+
+That puts back the state of the safety backup, in the same way: changes made while it ran may
+not be in it. Files made after it are moved aside again, to a new `ngb-moved-...` folder.
+
+Like every backup, the safety backup does not read a file again when its size and modification
+time are the same as in the backup before it. A file that was changed but kept both (rare: a tool
+that sets the time back, or ransomware that does) is then in the safety backup with its older
+content, and the undo cannot bring back the newer one. When that matters, keep a copy of such files
+yourself before the restore.
+The undo makes no new safety backup, so after it the way back to the first restore is the restore
+point you restored then.
+
+### If it stops
+
+If it stops before anything changed, it says "Nothing was changed" and maintenance mode goes off
+again. A safety backup that was already made stays pinned; the command says how to unpin it. It
+stops like that, for example, when:
+- a folder made since is on another disk, or is a mount point;
+- a folder or file of the restore point is a symbolic link now, a folder where the restore point
+  has a file, or a file where it has a folder: put it back or move it away first;
+- a folder in the data directory cannot be read by the web server user: make it readable first;
+- a cleanup of the location is running: try again when it is done;
+- the restore point was made by another Nextcloud installation (a copy or test server on the same
+  location): restore that onto a fresh installation instead (section 8);
+- another process keeps the database busy.
+
+If it stops halfway, maintenance mode stays on, so that nobody uses a half-restored installation.
+The command prints the line to run it again. It starts with `occ maintenance:mode --off &&`, because
+`occ` refuses app commands in maintenance mode: copy it as one line, so the installation is open
+only for a moment. That rerun does not make a new safety backup: the one from the first run is
+still there.
+
+Without `--in-place`, `backup:restore:full` refuses on an installation that has more than one
+user: it is meant for a fresh one (section 8).
+
+## 10. Retention
 
 ```
 occ backup:retention --last=3 --daily=7 --weekly=4 --monthly=12
@@ -351,11 +586,11 @@ Snapshots are kept according to the policy, and their data is deleted only after
 (set with `backup:key:init --delete-delay-days`). `occ backup:prune offsite --dry-run` shows what would be
 removed without changing anything.
 
-## 10. Checklist before you rely on it
+## 11. Checklist before you rely on it
 
 - [ ] Key created, passphrase stored off-server, recovery kit stored off-server
 - [ ] Location added; `backup:status` shows it reachable
 - [ ] First backup done and listed in `backup:list`
-- [ ] `backup:verify --deep` succeeds
+- [ ] **Verify deep** (or `backup:verify --deep`) succeeds
 - [ ] One file restore tested (`new-folder`)
 - [ ] Disaster recovery tested on a second, fresh installation (or in a test environment)

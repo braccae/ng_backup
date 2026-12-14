@@ -36,6 +36,8 @@ final class BrowseCache {
 	private const HEADER = "ngb-browse 1\n";
 	/** Last line of a listing: without it, a folder that is not found may be in the part that is missing. */
 	private const END = "end\n";
+	/** First line of a names file (names()). */
+	private const NAMES = "ngb-names 1\n";
 	/** Suffix of a listing's name: that part was too big to hold, only its own children are kept. */
 	private const TOO_BIG = '.big';
 	private const JSON = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
@@ -60,6 +62,43 @@ final class BrowseCache {
 			[$root, $found] = ['', null];
 		}
 		return $found ?? $this->build($folder, $base, $root, $dir, $entries, $emptyDirs, self::budget());
+	}
+
+	/**
+	 * Names that go with a listing (RestoreService::versionLabels()): read once by $load, then kept
+	 * next to the restore point's listings, and removed with them.
+	 *
+	 * @param string $key what the names are of
+	 * @param callable(): array<int, string> $load
+	 * @return array<int, string>
+	 */
+	public function names(Target $target, string $snapshotId, string $key, callable $load): array {
+		$base = sha1($target->getId() . '/' . $snapshotId);
+		$name = $base . '-names-' . sha1($key) . '.gz';
+		try {
+			$folder = $this->folder();
+		} catch (\Throwable) {
+			return $load(); // no app data: only without the cache
+		}
+		try {
+			if ($folder->fileExists($name)) {
+				$raw = @gzdecode($folder->getFile($name)->getContent());
+				if (is_string($raw) && str_starts_with($raw, self::NAMES)) {
+					$out = [];
+					foreach ((array)json_decode(substr($raw, strlen(self::NAMES)), true, 2, JSON_THROW_ON_ERROR) as $id => $path) {
+						if (is_string($path)) {
+							$out[(int)$id] = $path;
+						}
+					}
+					return $out;
+				}
+			}
+		} catch (\Throwable) {
+			// damaged or half written: read again
+		}
+		$names = $load();
+		$this->write($folder, $base, $name, self::NAMES . json_encode((object)$names, self::JSON));
+		return $names;
 	}
 
 	/**

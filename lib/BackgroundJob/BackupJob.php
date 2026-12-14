@@ -90,25 +90,36 @@ final class BackupJob extends TimedJob {
 	/**
 	 * Once a week, apply the retention policy to non-append-only locations: from Sunday on, at the
 	 * first moment no backup is running, so a long Sunday backup only delays it instead of skipping
-	 * the week.
+	 * the week. A location with a check running is done at a later moment, when its check ended.
 	 */
 	private function weeklyPrune(): void {
 		$lastWeek = $this->appConfig->getValueString(Application::APP_ID, 'last_prune_week', '');
 		$due = date('N') === '7' ? date('o-W') : date('o-W', (int)strtotime('last sunday'));
+		// A location with a check (or another run) of its own is postponed on its own: see below
 		if (strcmp($lastWeek, $due) >= 0 || $this->runs->findRunning(null, BackupService::KIND_FULL) !== []) {
 			return;
 		}
+		$busy = false;
 		foreach ($this->targets->list() as $t) {
-			if ($t->getAppendOnly()) {
+			$key = 'last_prune_week_' . $t->getId();
+			if ($t->getAppendOnly() || strcmp($this->appConfig->getValueString(Application::APP_ID, $key, ''), $due) >= 0) {
 				continue;
 			}
 			try {
 				$this->prune->apply($t, false, true);
+			} catch (\OCA\NgBackup\Service\LocationBusyException $e) {
+				// a check or restore started in the meantime: this location again at a later tick
+				$busy = true;
+				$this->logger->info('NG Backup: cleanup of ' . $t->getName() . ' postponed: ' . $e->getMessage());
+				continue;
 			} catch (\Throwable $e) {
 				$this->logger->warning('NG Backup: cleanup of ' . $t->getName() . ' failed: ' . $e->getMessage());
 			}
+			$this->appConfig->setValueString(Application::APP_ID, $key, $due);
 		}
-		$this->appConfig->setValueString(Application::APP_ID, 'last_prune_week', $due);
+		if (!$busy) {
+			$this->appConfig->setValueString(Application::APP_ID, 'last_prune_week', $due);
+		}
 	}
 
 	/** Start the backups the schedules of the locations ask for; they run in turn (see LocationSchedule). */

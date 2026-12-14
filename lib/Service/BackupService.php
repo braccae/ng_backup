@@ -270,11 +270,11 @@ final class BackupService {
 					// Catalog write under the catalog lock, on the catalog as read inside it: a per-user
 					// export or restore may have written the catalog since this step opened $repo.
 					try {
+						// Known to afterFatalError() before the lease exists: memory may run out while it is taken.
+						$lease = LeaseService::newId();
+						$this->inStep = ['run' => $run->getId(), 'loadedAt' => $loadedAt, 'leases' => [$lease, $targetLease, $runLease]];
 						$this->leases->with(PruneService::catalogLockKey($target), LeaseService::EXCLUSIVE, 300,
-							function (callable $refresh, string $lease) use ($repo, $run, $loadedAt, $targetLease, $runLease, $state): void {
-								$this->inStep = ['run' => $run->getId(), 'loadedAt' => $loadedAt, 'leases' => [$lease, $targetLease, $runLease]];
-								$repo->reloadCatalog()->recordSnapshot((string)$state['files']['snapshot']);
-							});
+							fn () => $repo->reloadCatalog()->recordSnapshot((string)$state['files']['snapshot']), $lease);
 						$state['files']['phase'] = 'done';
 					} catch (LockedException|RepositoryException) {
 						// Another catalog write is in progress (or just raced us to the next
@@ -290,28 +290,6 @@ final class BackupService {
 				}
 				if ($state['files']['phase'] === 'done') {
 					$this->recordSnapshot($run, $state['files']);
-					// The snapshot is committed: what follows only reports on it and must not turn
-					// the run into a failure.
-					try {
-						if ($repo !== null) {
-							$this->alerts->storedBytes($target, $repo->storedBytes());
-						}
-						$stats = $state['files']['stats'];
-						$warnings = BackupRun::warnings($state['files']);
-						if (($stats['badNames'] ?? 0) > 0) {
-							$this->logger->warning(sprintf('NG Backup run %d to %s: %d left out because their name is not supported (rename them): %s',
-								$run->getId(), $target->getName(), $stats['badNames'], implode(', ', $warnings['badNames'])));
-							$this->alerts->runBadNames($run, $target->getName(), (int)$stats['badNames'], $warnings['badNames']);
-						}
-						if (($stats['unreadable'] ?? 0) > 0 || ($stats['changing'] ?? 0) > 0) {
-							$this->logger->warning(sprintf('NG Backup run %d to %s: %d unreadable (missing from the snapshot): %s; %d changed while being read: %s',
-								$run->getId(), $target->getName(), $stats['unreadable'] ?? 0, implode(', ', $warnings['unreadable']),
-								$stats['changing'] ?? 0, implode(', ', $warnings['changing'])));
-							$this->alerts->runWarnings($run, $target->getName(), (int)($stats['unreadable'] ?? 0), (int)($stats['changing'] ?? 0), $warnings);
-						}
-					} catch (\Throwable $e) {
-						$this->logger->warning('NG Backup run ' . $run->getId() . ': reporting on the finished backup failed: ' . $e->getMessage(), ['exception' => $e]);
-					}
 					$run->setStatus(Run::DONE);
 					$run->setPhase('done');
 					$run->setFinishedAt(time());
@@ -325,6 +303,10 @@ final class BackupService {
 			if ($saved === null) {
 				$repo = null; // the run is another process's now: its packs are not in our index
 				return $this->runs->find($run->getId());
+			}
+			if ($saved->getStatus() === Run::DONE) {
+				// Saved first: running out of memory here must not turn a finished backup into a failure.
+				$this->reportFinished($saved, $target, $state['files'], $repo);
 			}
 			return $saved;
 		} catch (\Throwable $e) {
@@ -356,6 +338,30 @@ final class BackupService {
 			$this->inStep = null;
 			$this->leases->release($targetLease);
 			$this->leases->release($runLease);
+		}
+	}
+
+	/** Warnings and notifications about a backup that is done: an error here is only logged. */
+	private function reportFinished(Run $run, Target $target, array $files, ?Repository $repo): void {
+		try {
+			if ($repo !== null) {
+				$this->alerts->storedBytes($target, $repo->storedBytes());
+			}
+			$stats = $files['stats'];
+			$warnings = BackupRun::warnings($files);
+			if (($stats['badNames'] ?? 0) > 0) {
+				$this->logger->warning(sprintf('NG Backup run %d to %s: %d left out because their name is not supported (rename them): %s',
+					$run->getId(), $target->getName(), $stats['badNames'], implode(', ', $warnings['badNames'])));
+				$this->alerts->runBadNames($run, $target->getName(), (int)$stats['badNames'], $warnings['badNames']);
+			}
+			if (($stats['unreadable'] ?? 0) > 0 || ($stats['changing'] ?? 0) > 0) {
+				$this->logger->warning(sprintf('NG Backup run %d to %s: %d unreadable (missing from the snapshot): %s; %d changed while being read: %s',
+					$run->getId(), $target->getName(), $stats['unreadable'] ?? 0, implode(', ', $warnings['unreadable']),
+					$stats['changing'] ?? 0, implode(', ', $warnings['changing'])));
+				$this->alerts->runWarnings($run, $target->getName(), (int)($stats['unreadable'] ?? 0), (int)($stats['changing'] ?? 0), $warnings);
+			}
+		} catch (\Throwable $e) {
+			$this->logger->warning('NG Backup run ' . $run->getId() . ': reporting on the finished backup failed: ' . $e->getMessage(), ['exception' => $e]);
 		}
 	}
 
@@ -407,6 +413,9 @@ final class BackupService {
 
 	private function recordOutOfMemory(int $id, int $loadedAt, string $limit): void {
 		$run = $this->runs->find($id);
+		if ($run->getStatus() !== Run::RUNNING) {
+			return; // finished and saved: memory ran out while reporting on it
+		}
 		$state = json_decode($run->getState(), true, 512, JSON_THROW_ON_ERROR);
 		$state['outOfMemory'] = ($state['outOfMemory'] ?? 0) + 1;
 		$run->setState(json_encode($state, JSON_THROW_ON_ERROR));
@@ -538,8 +547,13 @@ final class BackupService {
 		}
 	}
 
-	/** @return list<string> */
-	private function excludes(string $dataDir): array {
+	/**
+	 * What a backup leaves out, as logical paths and patterns ("data/...", see TreeWalker); an
+	 * in-place full restore leaves the same alone.
+	 *
+	 * @return list<string>
+	 */
+	public function excludes(string $dataDir): array {
 		$instanceId = $this->config->getSystemValueString('instanceid');
 		$exclude = [
 			"data/appdata_$instanceId/preview",

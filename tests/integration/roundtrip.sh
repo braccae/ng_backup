@@ -51,6 +51,10 @@ occ group:add ngbteam >/dev/null; occ group:adduser ngbteam "$U" >/dev/null
 occ groupfolders:group "$GF" ngbteam write share delete >/dev/null || fail "Team folder for the group"
 dav PUT "Team NGB/plan.txt" "team one" >/dev/null || fail "upload into the Team folder"
 dav PUT "Team NGB/team-gone.txt" "team gone" >/dev/null || fail "upload into the Team folder"
+dav MKCOL "Team NGB/Hist" >/dev/null && dav PUT "Team NGB/Hist/tv.txt" "team version one" >/dev/null || fail "upload into a folder in the Team folder"
+sleep 1
+dav PUT "Team NGB/Hist/tv.txt" "team version two" >/dev/null || fail "overwrite in the Team folder"
+dav PUT "Team NGB/tdel.txt" "team deleted" >/dev/null && dav DELETE "Team NGB/tdel.txt" >/dev/null || fail "delete in the Team folder"
 SUM_BEFORE=$($X sh -c "cd $DATA/$U/files && find . -type f -print0 | sort -z | xargs -0 md5sum")
 # App settings to put back with backup:restore:db
 occ config:app:set ngbtest flag --value=before >/dev/null && occ config:app:set ngbtest other --value=kept >/dev/null || fail "app settings"
@@ -85,6 +89,24 @@ occ backup:restore ci "$SNAP" "data/$U/files/Docs" -m replace >/dev/null || fail
 $X sh -c "test -d $DATA/$U/files/Docs/Empty/Nested" || fail "replace did not bring back the empty folder, or moved it to the trash"
 ok "empty folders: restored in each mode, by themselves and shown when browsing"
 
+# Several items of one folder in one go: replace only within them, new-folder all in one new folder.
+$X sh -c "cd $DATA/$U/files && rm Docs/f2.bin && echo extra > Docs/Sub/extra2.txt && echo outside > Docs/outside.txt"
+occ files:scan "$U" >/dev/null
+occ backup:restore ci "$SNAP" "data/$U/files/Docs/f2.bin" "data/$U/files/Docs/Sub" -m replace >/dev/null || fail "restore of two items (replace)"
+$X sh -c "test -f $DATA/$U/files/Docs/f2.bin" || fail "the selected file did not come back"
+$X sh -c "test -e $DATA/$U/files/Docs/Sub/extra2.txt" && fail "replace left a file in a selected folder"
+[ "$($X cat "$DATA/$U/files/Docs/outside.txt")" = outside ] || fail "replace touched a file next to the selection"
+$X rm "$DATA/$U/files/Docs/outside.txt"; occ files:scan "$U" >/dev/null
+occ backup:restore ci "$SNAP" "data/$U/files/Docs/f3.bin" "data/$U/files/Docs/Sub" >/dev/null || fail "restore of two items (new-folder)"
+[ "$($X sh -c "cd $DATA/$U/files && ls -d Restored\ * | wc -l")" = 2 ] || fail "two items did not go into one new folder"
+$X sh -c "cd $DATA/$U/files && ls -t -d Restored\ * | head -1 | { read -r R; test -f \"\$R/Docs/f3.bin\" && test -f \"\$R/Docs/Sub/note.txt\" && test ! -e \"\$R/Docs/f1.bin\"; }" \
+	|| fail "the new folder does not hold exactly the two items"
+occ backup:restore ci "$SNAP" "data/$U/files/Docs" "data/$U/files_versions/Hist" >/dev/null 2>&1 && fail "items of two folders were restored in one go"
+OUT=$(occ backup:restore ci "$SNAP" "data/$U/files/Docs/f3.bin" "data/$U/files/Docs/nothere.txt" 2>&1) && fail "a selection with an item that is not in the restore point ran"
+echo "$OUT" | grep "nothere.txt" >/dev/null || fail "the item that is not in the restore point is not named: $OUT"
+[ "$($X sh -c "cd $DATA/$U/files && ls -d Restored\\ * | wc -l")" = 2 ] || fail "a selection with an item that is not there still wrote something"
+ok "several items of one folder in one go: replace only within them, new-folder into one folder"
+
 # Deleted files and older versions: into a new folder, the time in their names
 occ backup:restore ci "$SNAP" "data/$U/files_trashbin/files" -m merge >/dev/null 2>&1 && fail "deleted files were restored with merge"
 occ backup:restore ci "$SNAP" "data/$U/files_trashbin/files" >/dev/null || fail "restore of the deleted files"
@@ -112,6 +134,24 @@ occ backup:restore ci "$SNAP" "$GF_ROOT/plan.txt" >/dev/null || fail "restore of
 occ backup:restore ci "$SNAP" "$GF_ROOT/plan.txt" >/dev/null || fail "second restore of a Team folder file into a new folder"
 [ "$($X sh -c "find '$DATA/__groupfolders/$GF' -maxdepth 2 -type d -name 'Restored *' | wc -l")" = 2 ] || fail "a second restore did not get a new folder of its own"
 ok "Team folder: restored in place (replace) and into a new folder, through a member"
+# The trash and versions of the Team folder: into a new folder in it, versions under the path of their file
+if [ "$GF_ROOT" = "data/__groupfolders/$GF/files" ]; then GT="data/__groupfolders/$GF/trash"; GV="data/__groupfolders/$GF/versions"; else GT="data/__groupfolders/trash/$GF"; GV="data/__groupfolders/versions/$GF"; fi
+occ backup:restore ci "$SNAP" "$GT" -m merge >/dev/null 2>&1 && fail "the Team folder's deleted files were restored with merge"
+occ backup:restore ci "$SNAP" "$GT" >/dev/null || fail "restore of the Team folder's deleted files"
+[ "$($X sh -c "find '$DATA/__groupfolders/$GF' -path '*/Restored * (deleted files)/tdel (deleted *).txt' -exec cat {} +")" = "team deleted" ] || fail "the Team folder's deleted file is not back as 'tdel (deleted <date>).txt'"
+occ backup:restore ci "$SNAP" "$GV" >/dev/null || fail "restore of the Team folder's older versions"
+[ "$($X sh -c "find '$DATA/__groupfolders/$GF' -path '*/Restored * (versions)/Hist/tv (version *).txt' -exec cat {} +")" = "team version one" ] || fail "the Team folder's older version is not back as 'Hist/tv (version <date>).txt': $($X find "$DATA/__groupfolders/$GF" -path '*Restored*')"
+[ "$(dav GET 'Team NGB/Hist/tv.txt')" = "team version two" ] || fail "restoring the Team folder's versions changed the current file"
+# The versions are kept per file id: that of Hist/tv.txt
+GVID=$($X curl -sf -u "$U:Roundtrip-pw-2026" -X PROPFIND -H 'Depth: 0' --data '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:fileid/></d:prop></d:propfind>' \
+	"http://localhost/remote.php/dav/files/$U/Team%20NGB/Hist/tv.txt" | sed -n 's#.*<oc:fileid>\([0-9]*\)</oc:fileid>.*#\1#p') || fail "the file id of Hist/tv.txt could not be read over WebDAV"
+[ -n "$GVID" ] || fail "no file id for Hist/tv.txt over WebDAV"
+occ backup:browse ci "$SNAP" "$GV" | grep -F "$GVID/  (Hist/tv.txt)" >/dev/null || fail "backup:browse does not show the path of file $GVID next to its number: $(occ backup:browse ci "$SNAP" "$GV")"
+GVONE=$(occ backup:browse ci "$SNAP" "$GV/$GVID" | awk -F'|' '!f && NR>3 && $2 ~ /[0-9]/ {gsub(/ /,"",$2); print $2; f=1}') || fail "backup:browse of $GV/$GVID"
+[ -n "$GVONE" ] || fail "no older version of Hist/tv.txt in $GV/$GVID: $(occ backup:browse ci "$SNAP" "$GV")"
+occ backup:restore ci "$SNAP" "$GV/$GVID/$GVONE" >/dev/null || fail "restore of one older version of the Team folder"
+[ "$($X sh -c "find '$DATA/__groupfolders/$GF' -path '*/Restored * (versions)*/Hist/tv (version *).txt' | wc -l")" = 2 ] || fail "one older version ($GV/$GVID/$GVONE) is not back under the path of its file: $($X find "$DATA/__groupfolders/$GF" -path '*Restored * (versions)*' -type f)"
+ok "Team folder: deleted files and older versions into a new folder in it"
 $X sh -c "ls $DATA/appdata_*/ng_backup/browse/*.gz" >/dev/null || fail "browsing did not keep its folder listings"
 ok "browsing keeps its folder listings"
 
@@ -159,6 +199,17 @@ occ backup:restore:db ci "$SNAP" -t appconfig -w appid=NGBTEST --force | grep "0
 occ backup:restore:db ci "$SNAP" -t appconfig --force >/dev/null || fail "backup:restore:db of a whole table"
 occ backup:list ci | grep " second " >/dev/null || fail "NG Backup's own settings did not survive restoring oc_appconfig"
 occ status --output=json | grep '"maintenance":false' >/dev/null || fail "maintenance mode is still on after backup:restore:db"
+# One at a time on the installation: while another one holds the lock, nothing changes
+lease() { $X php -r 'define("OC_CONSOLE", 1); require "lib/base.php"; \OC_App::loadApps(); $l = \OCP\Server::get(\OCA\NgBackup\Service\LeaseService::class); if ($argv[1] === "take") { echo $l->acquire("ng_backup/restore-db", "x", 300); } else { $l->release($argv[1]); }' "$1"; }
+LEASE=$(lease take); [ -n "$LEASE" ] || fail "could not take the lock of backup:restore:db"
+occ config:app:set ngbtest flag --value=locked >/dev/null
+BUSY=$(occ backup:restore:db ci "$SNAP" -t appconfig -w appid=ngbtest --force 2>&1) && fail "a second backup:restore:db ran next to another"
+echo "$BUSY" | grep "Another occ backup:restore:db" >/dev/null || fail "the second backup:restore:db does not say why it stopped: $BUSY"
+[ "$(occ config:app:get ngbtest flag)" = locked ] || fail "the refused backup:restore:db changed a row"
+occ status --output=json | grep '"maintenance":false' >/dev/null || fail "the refused backup:restore:db left maintenance mode on"
+lease "$LEASE"
+occ backup:restore:db ci "$SNAP" -t appconfig -w appid=ngbtest --force >/dev/null || fail "backup:restore:db after the other one finished"
+ok "one backup:restore:db at a time"
 ok "only the database: tables listed, one table to CSV, one row, one app and a whole table put back; own settings kept"
 # not grep -q: it stops reading at the first match, and occ, still writing, then fails (pipefail)
 occ backup:status | grep "started (" >/dev/null || fail "backup:status does not name the time zone"
@@ -188,6 +239,59 @@ ok "without system cron: warning in backup:status and the API, backup finished b
 # The Bin reads in parts, as the page does (what is in the parts: CatalogTest)
 api "$API/targets/$TID/trash" | php -r '$p = json_decode(stream_get_contents(STDIN), true); exit(is_int($p["total"] ?? null) && is_array($p["items"] ?? null) && count($p["items"]) <= $p["total"] ? 0 : 1);' || fail "the Bin API does not give a total and items"
 ok "the Bin API reads in parts, with a total"
+# The version folder of the Team folder on the page: the path of each file next to its number (kept since backup:browse above)
+api -G --data-urlencode "path=$GV" "$API/targets/$TID/snapshots/$SNAP/browse" | php -r '$b = json_decode(stream_get_contents(STDIN), true);
+  foreach ($b["items"] ?? [] as $i) { if ($i["name"] === $argv[1]) { exit(($i["label"] ?? "") === "Hist/tv.txt" && $b["namesError"] === null && $b["restore"] === "team-versions" ? 0 : 1); } } exit(1);' "$GVID" \
+  || fail "the browse API does not label the version folder of $GVID with Hist/tv.txt"
+ok "the browse API names the files whose versions a Team folder keeps by number"
+
+# Checks from the web interface, moved forward by the page as well: the run ends as $1, with $2 in its error.
+runfield() { api "$API/status" | php -r '$s = json_decode(stream_get_contents(STDIN), true); foreach ($s["runs"] as $r) { if ($r["id"] == $argv[1]) { echo $r[$argv[2]]; } }' "$1" "$2"; }
+verify() { api -X POST -d "{\"targetId\": $TID, \"snapshotId\": \"$VSNAP\", \"deep\": $1}" "$API/verifies" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["id"];'; }
+ticks() { for i in $(seq 1 60); do api -X POST "$API/tick" >/dev/null || fail "tick"; [ "$(runfield "$1" status)" = running ] || break; done; }
+VSNAP=$(runfield "$RUN" snapshotId)
+for DEEP in false true; do
+  V=$(verify $DEEP) || fail "start a check (deep: $DEEP)"
+  ticks "$V"
+  [ "$(runfield "$V" status)" = done ] || fail "the check (deep: $DEEP) ended as '$(runfield "$V" status)': $(runfield "$V" error)"
+done
+V=$(verify true) || fail "start a check to stop"
+verify false >/dev/null 2>&1 && fail "a second check of one location was accepted"
+[ "$(api "$API/status" | php -r 'echo count(array_filter(json_decode(stream_get_contents(STDIN), true)["runs"], fn ($r) => $r["status"] === "running"));')" = 1 ] || fail "not one running check"
+occ backup:prune ci >/dev/null 2>&1 && fail "a cleanup during a check"
+api -X DELETE "$API/verifies/$V" >/dev/null || fail "stop a check"
+[ "$(runfield "$V" status)" = cancelled ] || fail "the stopped check is '$(runfield "$V" status)'"
+# The weekly check, by its background job; the runs above count for this week, so on ci only after they are older.
+VJOB=$(occ background-job:list --class='OCA\NgBackup\BackgroundJob\VerifyJob' --output=json | php -r 'echo json_decode(stream_get_contents(STDIN), true)[0]["id"];')
+[ -n "$VJOB" ] || fail "the background job for checks is not registered"
+api -X PUT -d '{"weekly": true}' "$API/targets/$TID/verify" | grep true >/dev/null || fail "turn on the weekly check"
+BEFORE=$(occ backup:status | grep -c ' verify ')
+occ background-job:execute "$VJOB" --force-execute >/dev/null || fail "run the background job for checks"
+[ "$(occ backup:status | grep -c ' verify ')" = "$BEFORE" ] || fail "the weekly check started twice in a week"
+api -X PUT -d '{"weekly": false}' "$API/targets/$TID/verify" >/dev/null || fail "turn off the weekly check"
+ok "checks through the API: quick and deep, stopped, no cleanup meanwhile, at most one a week"
+# Several items through the API, as the page starts them, restored by the background job
+$X sh -c "echo broken > $DATA/$U/files/Docs/f4.bin && echo broken > $DATA/$U/files/Docs/f5.bin"; occ files:scan "$U" >/dev/null
+R=$(api -X POST -d "{\"targetId\": $TID, \"snapshotId\": \"$SNAP\", \"paths\": [\"data/$U/files/Docs/f4.bin\", \"data/$U/files/Docs/f5.bin\"], \"mode\": \"merge\"}" "$API/restores" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["id"] ?? "";')
+[ -n "$R" ] || fail "start a restore of two items through the API"
+RJOB=$(occ background-job:list --class='OCA\NgBackup\BackgroundJob\RestoreJob' --output=json | php -r '$j = json_decode(stream_get_contents(STDIN), true); echo end($j)["id"];')
+occ background-job:execute "$RJOB" --force-execute >/dev/null
+[ "$(runfield "$R" status)" = done ] || fail "the restore of two items ended as '$(runfield "$R" status)': $(runfield "$R" error)"
+[ "$($X stat -c %s "$DATA/$U/files/Docs/f4.bin") $($X stat -c %s "$DATA/$U/files/Docs/f5.bin")" = "300000 300000" ] || fail "the two items through the API did not come back"
+ok "several items through the API, by the background job"
+# The status for monitoring tools: closed without a key, few fields, closed again after revoking.
+MON=http://localhost/ocs/v2.php/apps/ng_backup/api/v1/status?format=json
+mon() { $X curl -s -o /tmp/ngb-rt-mon -w '%{http_code}' -H "NGB-Token: $1" "$MON"; }
+[ "$(mon "")" = 401 ] || fail "monitoring answers while it is off"
+# Creating and revoking ask for the password, which a login with the password in the request has given.
+KEY=$(api -X POST "$API/monitoring/key" | php -r 'echo json_decode(stream_get_contents(STDIN), true)["key"];') || fail "create a monitoring key"
+[ ${#KEY} = 48 ] || fail "no monitoring key"
+[ "$(mon "$KEY")" = 200 ] || fail "monitoring does not answer to its key"
+$X cat /tmp/ngb-rt-mon | php -r '$d = json_decode(stream_get_contents(STDIN), true)["ocs"]["data"]; $l = $d["locations"][0]; exit(array_keys($d) === ["status", "locations"] && $d["status"] === "ok" && array_keys($l) === ["name", "lastSuccessfulBackup", "size", "lastBackupSuccessful"] && $l["name"] === "ci" && $l["size"] > 0 && $l["lastBackupSuccessful"] === true ? 0 : 1);' || fail "monitoring status: $($X cat /tmp/ngb-rt-mon)"
+[ "$(mon "x$KEY")" = 401 ] || fail "monitoring answers to a wrong key"
+api -X DELETE "$API/monitoring/key" >/dev/null || fail "revoke the monitoring key"
+[ "$(mon "$KEY")" = 401 ] || fail "monitoring answers to a revoked key"
+ok "status for monitoring: only with the key, few fields, off after revoking"
 # Locations are backed up one after the other: the second one started is queued until the first is done.
 for L in 2 3; do
   $X sh -c "mkdir -p /tmp/ngb-rt-target$L"
@@ -251,8 +355,10 @@ JOB=$(occ background-job:list --class='OCA\NgBackup\BackgroundJob\BackupJob' --o
 job() { occ background-job:execute "$JOB" --force-execute >/dev/null; }
 occ backup:target:schedule ci off >/dev/null
 occ backup:target:schedule ci3 off >/dev/null
-occ backup:target:schedule ci2 00:00 --timezone=UTC >/dev/null || fail "set a schedule"
-occ backup:target:schedule ci2 | grep "00:00 (UTC)" >/dev/null || fail "schedule not shown"
+# Half a day away, so the test never runs at the chosen moment itself (it once ran at 00:00 UTC).
+AT=$($X date -u -d '+12 hours' +%H:00)
+occ backup:target:schedule ci2 "$AT" --timezone=UTC >/dev/null || fail "set a schedule"
+occ backup:target:schedule ci2 | grep "$AT (UTC)" >/dev/null || fail "schedule not shown"
 job
 [ "$(occ backup:list ci2 | grep -c ' scheduled ')" = 0 ] || fail "choosing a time started a backup"
 occ backup:target:schedule ci2 "$($X date -u -d '+1 minute' +%H:%M)/6" --timezone=UTC >/dev/null || fail "set every 6 hours"
@@ -260,6 +366,29 @@ sleep 65
 job
 occ backup:list ci2 | grep " scheduled " >/dev/null || fail "the scheduled moment started no backup"
 [ "$(occ backup:list ci3 | grep -c ' scheduled ')" = 0 ] || fail "a location that is off was backed up"
+# The weekly check of a location that was not checked yet; then the same with a pack that is gone.
+ID2=${IDS%% *}
+api -X PUT -d '{"weekly": true}' "$API/targets/$ID2/verify" >/dev/null || fail "turn on the weekly check of ci2"
+occ background-job:execute "$VJOB" --force-execute >/dev/null || fail "run the weekly check"
+occ backup:status | grep ' ci2 ' | grep ' verify ' | grep ' done ' >/dev/null || fail "the weekly check did not run"
+PACKS=$($X sh -c 'find /tmp/ngb-rt-target2 -path "*/packs/*" -type f')
+for P in $PACKS; do $X mv "$P" "$P.away"; done
+TID=$ID2; VSNAP=$(api "$API/targets/$ID2/snapshots" | php -r 'echo json_decode(stream_get_contents(STDIN), true)[0]["id"];')
+V=$(verify false) || fail "start a check of ci2"
+occ background-job:execute "$VJOB" --force-execute >/dev/null
+[ "$(runfield "$V" status)" = failed ] || fail "a check without the packs ended as '$(runfield "$V" status)'"
+runfield "$V" error | grep "missing. In: " >/dev/null || fail "the check does not name files: $(runfield "$V" error)"
+api "http://localhost/ocs/v2.php/apps/notifications/api/v2/notifications?format=json" | grep "found problems" >/dev/null || fail "no notification about the problems"
+for P in $PACKS; do $X mv "$P.away" "$P"; done
+# A location that is away for a while does not end a check, also not after more steps than may fail.
+V=$(verify false) || fail "start a check of ci2 again"
+$X mv /tmp/ngb-rt-target2 /tmp/ngb-rt-target2.away
+for i in 1 2 3 4; do occ background-job:execute "$VJOB" --force-execute >/dev/null; done
+[ "$(runfield "$V" status)" = running ] || fail "a check of a location that is away ended as '$(runfield "$V" status)': $(runfield "$V" error)"
+$X sh -c 'if [ -e /tmp/ngb-rt-target2 ]; then mv /tmp/ngb-rt-target2 /tmp/ngb-rt-target2.empty; fi; mv /tmp/ngb-rt-target2.away /tmp/ngb-rt-target2'
+occ background-job:execute "$VJOB" --force-execute >/dev/null
+[ "$(runfield "$V" status)" = done ] || fail "the check did not go on when the location was back: '$(runfield "$V" status)': $(runfield "$V" error)"
+ok "weekly check by the background job; missing data found, with the files and a notification; goes on after an outage"
 job
 [ "$(occ backup:list ci2 | grep -c ' scheduled ')" = 1 ] || fail "one moment started more than one backup"
 occ backup:target:schedule ci2 nonsense >/dev/null 2>&1 && fail "a bad schedule was accepted"

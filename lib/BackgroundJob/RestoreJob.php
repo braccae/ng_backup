@@ -46,7 +46,8 @@ final class RestoreJob extends QueuedJob {
 			$run = $this->runs->update($run);
 			@set_time_limit(0);
 			$lastBeat = time();
-			$result = $this->restore->restoreUserFiles($this->targets->get((string)$run->getTargetId()), $req['snapshot'], $req['path'], $req['mode'],
+			// "paths" since 1.3.0; a run queued by an older version has "path" only
+			$result = $this->restore->restorePaths($this->targets->get((string)$run->getTargetId()), $req['snapshot'], $req['paths'] ?? [$req['path']], $req['mode'],
 				function (int $done, int $total) use (&$run, &$lastBeat): void {
 					// Heartbeat, so a long restore is not mistaken for a dead one.
 					if (time() - $lastBeat >= 60) {

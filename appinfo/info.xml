@@ -24,8 +24,8 @@ All-in-One and hosted Nextcloud.
   MySQL/MariaDB, SQLite).
 - Runs in short steps from the background jobs, so a server or container restart does not lose a
   running backup.
-- Daily schedule, retention policy, and `occ backup:verify` (optionally `--deep`) to check that a
-  backup can be read.
+- Daily schedule, retention policy, and checks that a backup is complete and can be read: from the
+  admin page, weekly, or with `occ backup:verify`.
 
 **Safe**
 - Up to three passphrases plus a recovery kit; the passphrase is the actual key.
@@ -43,9 +43,10 @@ NG Backup needs Nextcloud's background jobs on system cron (a real cron line, no
 Read "Known limitations" in the README before you rely on it, and test a restore. Feedback is very
 welcome in the [issues](https://github.com/dillardblom/ng_backup/issues).
 
-Developed and sponsored by [Ensembia](https://www.ensembia.com). We can offer (paid) assistance if
-you need help with restoring a backup after a crash.]]></description>
-    <version>1.2.1</version>
+Developed and sponsored by [Ensembia](https://www.ensembia.com). NG Backup stays free and open
+source, with no paid-only features; support is optional: see the [support plans and prices](https://www.ensembia.com/en/ng-backup/),
+also for paid help with restoring a backup after a crash.]]></description>
+    <version>1.3.0</version>
     <licence>agpl</licence>
     <author mail="dillard.blom@ensembia.com">Dillard Blom</author>
     <namespace>NgBackup</namespace>
@@ -56,10 +57,10 @@ you need help with restoring a backup after a crash.]]></description>
     <website>https://github.com/dillardblom/ng_backup</website>
     <bugs>https://github.com/dillardblom/ng_backup/issues</bugs>
     <repository type="git">https://github.com/dillardblom/ng_backup</repository>
-    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.2.1/screenshots/1-backups.png</screenshot>
-    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.2.1/screenshots/2-restore.png</screenshot>
-    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.2.1/screenshots/3-settings.png</screenshot>
-    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.2.1/screenshots/4-bin.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/1-backups.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/2-restore.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/3-settings.png</screenshot>
+    <screenshot>https://raw.githubusercontent.com/dillardblom/ng_backup/v1.3.0/screenshots/4-support.png</screenshot>
     <dependencies>
         <php min-version="8.1"/>
         <lib>sodium</lib>
@@ -67,6 +68,7 @@ you need help with restoring a backup after a crash.]]></description>
     </dependencies>
     <background-jobs>
         <job>OCA\NgBackup\BackgroundJob\BackupJob</job>
+        <job>OCA\NgBackup\BackgroundJob\VerifyJob</job>
     </background-jobs>
     <commands>
         <command>OCA\NgBackup\Command\KeyInit</command>

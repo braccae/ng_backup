@@ -118,6 +118,31 @@ final class RunMapper extends QBMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<Run> runs of $kind started or ended at or after $since, newest first */
+	public function startedOrEndedSince(int $targetId, string $kind, int $since): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from($this->getTableName())
+			->where($qb->expr()->eq('target_id', $qb->createNamedParameter($targetId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('kind', $qb->createNamedParameter($kind)))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->gte('started_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)),
+				$qb->expr()->gte('finished_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)),
+			))
+			->orderBy('id', 'DESC');
+		return $this->findEntities($qb);
+	}
+
+	/** The last run that succeeded or failed; a cancelled one says nothing. */
+	public function lastEnded(int $targetId, string $kind): ?Run {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')->from($this->getTableName())
+			->where($qb->expr()->eq('target_id', $qb->createNamedParameter($targetId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('kind', $qb->createNamedParameter($kind)))
+			->andWhere($qb->expr()->in('status', $qb->createNamedParameter([Run::DONE, Run::FAILED], IQueryBuilder::PARAM_STR_ARRAY)))
+			->orderBy('id', 'DESC')->setMaxResults(1);
+		return $this->findEntities($qb)[0] ?? null;
+	}
+
 	public function lastFinished(int $targetId, string $kind): ?Run {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')->from($this->getTableName())

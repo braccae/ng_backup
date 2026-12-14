@@ -38,6 +38,11 @@
       <code><![CDATA[$argument]]></code>
     </MissingParamType>
   </file>
+  <file src="lib/BackgroundJob/VerifyJob.php">
+    <MissingParamType>
+      <code><![CDATA[$argument]]></code>
+    </MissingParamType>
+  </file>
   <file src="lib/Command/Browse.php">
     <InvalidOperand>
       <code><![CDATA[$b /= 1024]]></code>
@@ -304,6 +309,12 @@
     </UndefinedDocblockClass>
   </file>
   <file src="lib/Migration/Version000004Date20261002030000.php">
+    <UndefinedDocblockClass>
+      <code><![CDATA[$t]]></code>
+      <code><![CDATA[$t]]></code>
+    </UndefinedDocblockClass>
+  </file>
+  <file src="lib/Migration/Version000011Date20261208000000.php">
     <UndefinedDocblockClass>
       <code><![CDATA[$t]]></code>
       <code><![CDATA[$t]]></code>

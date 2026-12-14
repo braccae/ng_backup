@@ -17,6 +17,7 @@ use OCA\NgBackup\Service\BackupService;
 use OCA\NgBackup\Service\KeyService;
 use OCA\NgBackup\Service\RestoreService;
 use OCA\NgBackup\Service\TargetService;
+use OCA\NgBackup\Service\VerifyRunService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -50,6 +51,9 @@ final class AdminApiController extends Controller {
 		private \OCA\NgBackup\Service\Schedule $schedule,
 		private \OCA\NgBackup\Service\HeavyJobPause $heavyJobs,
 		private \OCA\NgBackup\Service\CronHealth $cron,
+		private VerifyRunService $verify,
+		private \OCA\NgBackup\Service\MonitoringService $monitoring,
+		private \OCP\IURLGenerator $urls,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -62,10 +66,12 @@ final class AdminApiController extends Controller {
 				'repositoryId' => $t->getRepositoryId(), 'createdAt' => $t->getCreatedAt(), 'appendOnly' => (bool)$t->getAppendOnly(),
 				'maxBytes' => $t->getMaxBytes(), 'storedBytes' => $this->alerts->lastStoredBytes($t),
 				'schedule' => (string)$t->getSchedule(), 'scheduleZone' => $this->schedule->zoneOr($t->getScheduleZone()),
-				'hostKeys' => $this->hostKeyCount($t), 'uploads' => $t->uploadsAtOnce(), 'uploadsAhead' => $this->targets->canUploadAhead($t)];
+				'hostKeys' => $this->hostKeyCount($t), 'uploads' => $t->uploadsAtOnce(), 'uploadsAhead' => $this->targets->canUploadAhead($t),
+				'verifyWeekly' => (bool)$t->getVerifyWeekly()];
 		}
 		$shown = $this->runs->findShown($allRuns ? null : time() - \OCA\NgBackup\Command\Status::RECENT_DAYS * 86400);
-		$queued = array_flip(array_map(static fn (Run $r): int => $r->getId(), array_slice($this->backups->runsInTurn(), 1)));
+		$inTurn = $this->backups->runsInTurn();
+		$queued = array_flip(array_map(static fn (Run $r): int => $r->getId(), [...array_slice($inTurn, 1), ...$this->verify->queued()]));
 		$runs = array_map(fn (Run $r) => $this->runJson($r) + ['queued' => isset($queued[$r->getId()])], $shown);
 		return new JSONResponse([
 			'key' => ['initialized' => $this->keys->isInitialized(), 'fingerprint' => $this->keys->fingerprint(),
@@ -80,7 +86,21 @@ final class AdminApiController extends Controller {
 			'recentDays' => \OCA\NgBackup\Command\Status::RECENT_DAYS,
 			'cron' => $this->cron->check(),
 			'heavyJobs' => $this->heavyJobs->status(),
+			'monitoring' => ['enabled' => $this->monitoring->enabled(), 'header' => MonitoringController::HEADER,
+				'url' => $this->urls->getAbsoluteURL('/ocs/v2.php/apps/ng_backup/api/v1/status?format=json')],
 		]);
+	}
+
+	/** The key for monitoring tools; in this answer only, as just its hash is stored. */
+	#[PasswordConfirmationRequired]
+	public function createMonitoringKey(): JSONResponse {
+		return new JSONResponse(['key' => $this->monitoring->createKey()]);
+	}
+
+	#[PasswordConfirmationRequired]
+	public function revokeMonitoringKey(): JSONResponse {
+		$this->monitoring->revokeKey();
+		return new JSONResponse([]);
 	}
 
 	public function setPauseHeavyJobs(bool $enabled): JSONResponse {
@@ -88,13 +108,16 @@ final class AdminApiController extends Controller {
 		return new JSONResponse(['enabled' => $enabled]);
 	}
 
+	/** Items of one folder restored in one go: a whole folder is one item. */
+	private const RESTORE_MAX_PATHS = 1000;
+
 	/** Seconds of backup work one tick() does: well within a normal web request. */
 	public const TICK_SECONDS = 10.0;
 	/** Seconds one request for the Bin reads, before the page shows how far it is and asks for more. */
 	private const TRASH_PAGE_SECONDS = 5.0;
 
 	/**
-	 * Move running backups forward from the open admin page, when background jobs do not run on a
+	 * Move running backups and checks forward from the open admin page, when background jobs do not run on a
 	 * working system cron (#13). The page calls this while a backup runs, so "Back up now" works
 	 * without cron as long as the page stays open; scheduled backups still need cron. With a
 	 * working system cron this does nothing: the background job does the work.
@@ -117,6 +140,7 @@ final class AdminApiController extends Controller {
 				break; // not finished: the next one waits for its turn
 			}
 		}
+		$this->verify->work($deadline);
 		return new JSONResponse(['stepped' => $stepped]);
 	}
 
@@ -220,11 +244,14 @@ final class AdminApiController extends Controller {
 	}
 
 	#[PasswordConfirmationRequired]
-	public function addTarget(string $name, string $backend, string $auth, array $options = [], string $path = 'ng_backup', ?float $maxGb = null, ?int $uploads = null): JSONResponse {
+	public function addTarget(string $name, string $backend, string $auth, array $options = [], string $path = 'ng_backup', ?float $maxGb = null, ?int $uploads = null, bool $verifyWeekly = false): JSONResponse {
 		try {
 			$r = $this->targets->add($name, $backend, $auth, $options, $path, uploads: $uploads);
 			if ($maxGb !== null && $maxGb > 0) {
 				$this->targets->setMaxBytes($r['target'], (int)round($maxGb * 1073741824));
+			}
+			if ($verifyWeekly) {
+				$this->targets->setVerifyWeekly($r['target'], true);
 			}
 		} catch (\Throwable $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
@@ -358,6 +385,31 @@ final class AdminApiController extends Controller {
 		return new JSONResponse($this->runJson($run));
 	}
 
+	/** Check a restore point in the background: quick, or with $deep also the content of all its data. */
+	public function startVerify(int $targetId, string $snapshotId, bool $deep = false): JSONResponse {
+		try {
+			return new JSONResponse($this->runJson($this->verify->start($this->targets->get((string)$targetId), $snapshotId, $deep)));
+		} catch (\OCP\AppFramework\Db\DoesNotExistException) {
+			return new JSONResponse(['error' => 'No such restore point'], Http::STATUS_NOT_FOUND);
+		} catch (\Throwable $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	public function cancelVerify(int $id): JSONResponse {
+		try {
+			return new JSONResponse($this->runJson($this->verify->cancel($id)));
+		} catch (\Throwable $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/** The weekly quick check of the newest restore point. */
+	public function setTargetVerify(int $id, bool $weekly): JSONResponse {
+		$t = $this->targets->setVerifyWeekly($this->targets->get((string)$id), $weekly);
+		return new JSONResponse(['verifyWeekly' => (bool)$t->getVerifyWeekly()]);
+	}
+
 	/** @param string $timezone the administrator's zone (the browser's); empty: the default one */
 	public function setTargetSchedule(int $id, string $schedule, string $timezone = ''): JSONResponse {
 		try {
@@ -398,23 +450,35 @@ final class AdminApiController extends Controller {
 	public function browse(int $targetId, string $snapshotId, string $path = ''): JSONResponse {
 		try {
 			$path = trim($path, '/');
-			$items = $this->restore->browse($this->targets->get((string)$targetId), $snapshotId, $path);
+			$target = $this->targets->get((string)$targetId);
+			$items = $this->restore->browse($target, $snapshotId, $path);
+			$restore = $path === '' ? null : $this->restore->restoreKind($path);
+			$namesError = null;
+			if ($restore === 'team-versions') {
+				[$items, $namesError] = $this->restore->versionLabels($target, $snapshotId, $path, $items);
+			}
 			foreach ($items as &$item) {
 				$item['restore'] = $this->restore->restoreKind(($path === '' ? '' : $path . '/') . $item['name']);
 			}
 			unset($item);
-			return new JSONResponse(['items' => $items, 'restore' => $path === '' ? null : $this->restore->restoreKind($path)]);
+			return new JSONResponse(['items' => $items, 'restore' => $restore, 'namesError' => $namesError]);
 		} catch (\Throwable $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
 	}
 
-	/** Queue a restore of user files, deleted files, versions or a Team folder (RestoreService::restoreKind()); it runs as a background job and shows up in the runs. */
+	/**
+	 * Queue a restore of user files, deleted files, versions or a Team folder (RestoreService::restoreKind()); it runs as a background job and shows up in the runs.
+	 *
+	 * @param array<array-key, mixed> $paths instead of $path: several in one folder (RestoreService::selectionKind())
+	 */
 	#[PasswordConfirmationRequired]
-	public function startRestore(int $targetId, string $snapshotId, string $path, string $mode = RestoreService::MODE_NEW_FOLDER): JSONResponse {
+	public function startRestore(int $targetId, string $snapshotId, string $path = '', string $mode = RestoreService::MODE_NEW_FOLDER, array $paths = []): JSONResponse {
+		$paths = $paths === [] ? [$path] : array_values(array_map('strval', $paths));
 		if (!in_array($mode, [RestoreService::MODE_NEW_FOLDER, RestoreService::MODE_MERGE, RestoreService::MODE_REPLACE], true)
-			|| ($kind = $this->restore->restoreKind($path)) === null
-			|| (in_array($kind, ['trash', 'versions'], true) && $mode !== RestoreService::MODE_NEW_FOLDER)) {
+			|| count($paths) > self::RESTORE_MAX_PATHS
+			|| ($kind = $this->restore->selectionKind($paths)) === null
+			|| (RestoreService::isHistory($kind) && $mode !== RestoreService::MODE_NEW_FOLDER)) {
 			return new JSONResponse(['error' => 'Invalid path or mode'], Http::STATUS_BAD_REQUEST);
 		}
 		try {
@@ -427,7 +491,7 @@ final class AdminApiController extends Controller {
 		$run->setKind('restore');
 		$run->setStatus(Run::RUNNING);
 		$run->setPhase('queued');
-		$run->setState(json_encode(['snapshot' => $snapshotId, 'path' => $path, 'mode' => $mode,
+		$run->setState(json_encode(['snapshot' => $snapshotId, 'path' => $paths[0], 'paths' => $paths, 'mode' => $mode,
 			'by' => $this->session->getUser()?->getUID()], JSON_THROW_ON_ERROR));
 		$run->setSnapshotId($snapshotId);
 		$run->setStartedAt(time());
@@ -454,7 +518,8 @@ final class AdminApiController extends Controller {
 		return ['id' => $r->getId(), 'targetId' => $r->getTargetId(), 'kind' => $r->getKind(), 'status' => $r->getStatus(),
 			'phase' => $r->getPhase(), 'snapshotId' => $r->getSnapshotId(), 'snapshot' => $snapshot, 'startedAt' => $r->getStartedAt(),
 			'updatedAt' => $r->getUpdatedAt(), 'finishedAt' => $r->getFinishedAt(), 'error' => $r->getError(),
-			'stats' => json_decode($r->getStats() ?? 'null', true), 'progress' => \OCA\NgBackup\Job\BackupRun::progressOf($r),
-			'waitingFor' => $r->getKind() === BackupService::KIND_FULL ? \OCA\NgBackup\Service\CronHealth::waitingFor($r) : null];
+			'stats' => json_decode($r->getStats() ?? 'null', true), 'deep' => VerifyRunService::isDeep($r),
+			'progress' => $r->getKind() === VerifyRunService::KIND ? VerifyRunService::progressOf($r) : \OCA\NgBackup\Job\BackupRun::progressOf($r),
+			'waitingFor' => in_array($r->getKind(), [BackupService::KIND_FULL, VerifyRunService::KIND], true) ? \OCA\NgBackup\Service\CronHealth::waitingFor($r) : null];
 	}
 }

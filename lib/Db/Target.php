@@ -36,6 +36,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setScheduleSince(?int $v)
  * @method int|null getUploads()
  * @method void setUploads(?int $v)
+ * @method bool|null getVerifyWeekly()
+ * @method void setVerifyWeekly(bool $v)
  */
 final class Target extends Entity {
 	protected string $name = '';
@@ -51,6 +53,7 @@ final class Target extends Entity {
 	protected ?string $scheduleZone = null;
 	protected ?int $scheduleSince = null;
 	protected ?int $uploads = null;
+	protected ?bool $verifyWeekly = null;
 
 	/** Uploads at once when the location's column is empty (see PackWriter::setUploads()). */
 	public const DEFAULT_UPLOADS = 2;
@@ -61,6 +64,7 @@ final class Target extends Entity {
 		$this->addType('appendOnly', 'boolean');
 		$this->addType('maxBytes', 'integer');
 		$this->addType('uploads', 'integer');
+		$this->addType('verifyWeekly', 'boolean');
 	}
 
 	public function uploadsAtOnce(): int {

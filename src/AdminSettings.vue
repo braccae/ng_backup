@@ -26,6 +26,7 @@
 				<NcButton v-if="status.key.everConfirmed && status.targets.length" :variant="tab === 'bin' ? 'primary' : 'secondary'" @click="tab = 'bin'">{{ t('ng_backup', 'Bin') }}</NcButton>
 				<NcButton :variant="tab === 'settings' ? 'primary' : 'secondary'" @click="tab = 'settings'">{{ t('ng_backup', 'Settings') }}</NcButton>
 				<NcButton :variant="tab === 'docs' ? 'primary' : 'secondary'" @click="tab = 'docs'">{{ t('ng_backup', 'Docs') }}</NcButton>
+				<NcButton :variant="tab === 'support' ? 'primary' : 'secondary'" @click="tab = 'support'">{{ t('ng_backup', 'Support') }}</NcButton>
 			</div>
 
 			<NcSettingsSection v-if="tab === 'docs'" :name="t('ng_backup', 'Documentation')">
@@ -36,6 +37,7 @@
 					</li>
 				</ul>
 			</NcSettingsSection>
+			<Support v-else-if="tab === 'support'" />
 			<Bin v-else-if="tab === 'bin' && status.key.everConfirmed && status.targets.length" :status="status" @changed="refresh" />
 			<template v-else-if="tab === 'settings'">
 				<KeySetup :status="status" @changed="refresh" />
@@ -49,6 +51,8 @@
 				<NcNoteCard v-else type="info">{{ t('ng_backup', 'Add a backup location under "Settings" first.') }}</NcNoteCard>
 			</template>
 			<NcNoteCard v-else type="warning">{{ t('ng_backup', 'Set up the backup key under "Settings" first.') }}</NcNoteCard>
+			<!-- Kept while another tab is shown: a new key that arrives meanwhile is shown once only -->
+			<Monitoring v-if="status.key.everConfirmed" v-show="tab === 'settings'" :status="status" @changed="refresh" />
 		</template>
 	</div>
 </template>
@@ -65,7 +69,9 @@ import Backups from './components/Backups.vue'
 import Bin from './components/Bin.vue'
 import KeySetup from './components/KeySetup.vue'
 import Locations from './components/Locations.vue'
+import Monitoring from './components/Monitoring.vue'
 import RestoreBrowser from './components/RestoreBrowser.vue'
+import Support from './components/Support.vue'
 
 const repoUrl = 'https://github.com/dillardblom/ng_backup'
 const docs = [
@@ -112,7 +118,7 @@ async function refresh() {
 		error.value = e.message
 	}
 	// Poll while something runs, so progress shows up without reloading. Without a working
-	// system cron, each poll also lets a running backup take a short step (see tick()).
+	// system cron, each poll also lets a running backup or check take a short step (see tick()).
 	clearTimeout(timer)
 	if (status.value?.runs.some(r => r.status === 'running')) {
 		timer = setTimeout(tickAndRefresh, 4000)
@@ -120,7 +126,7 @@ async function refresh() {
 }
 
 async function tickAndRefresh() {
-	if (status.value && !status.value.cron.ok && status.value.runs.some(r => r.status === 'running' && r.kind === 'full')) {
+	if (status.value && !status.value.cron.ok && status.value.runs.some(r => r.status === 'running' && ['full', 'verify'].includes(r.kind))) {
 		try {
 			await api.tick()
 		} catch (e) {

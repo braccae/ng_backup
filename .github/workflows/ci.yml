@@ -142,3 +142,9 @@ jobs:
         run: tests/integration/full-restore-roundtrip.sh 35-apache sqlite salvage
       - name: Full restore with a damaged and a missing pack (--salvage)
         run: tests/integration/full-restore-roundtrip.sh 35-apache sqlite salvage-files
+      - name: In-place full restore on SQLite (new files aside, --compare-content, undo)
+        run: tests/integration/inplace-restore.sh 35-apache sqlite
+      - name: In-place full restore on PostgreSQL
+        run: tests/integration/inplace-restore.sh 35-apache pgsql
+      - name: In-place full restore on MariaDB
+        run: tests/integration/inplace-restore.sh 35-apache mysql

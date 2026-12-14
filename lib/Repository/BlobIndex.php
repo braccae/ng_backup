@@ -40,6 +40,8 @@ final class BlobIndex {
 	private string $repositoryId = '';
 	/** Index files read from the cache, or written to it in one transaction, at a time while loading. */
 	private const CACHE_LOT = 256;
+	/** Index files downloaded at a time by recheck(): few enough for a short step over a slow connection. */
+	private const RECHECK_LOT = 64;
 	/** @var int index files downloaded by the last load() (for tests and diagnostics) */
 	public int $downloaded = 0;
 	/** @var array<string, true> packs whose index file is loaded (refresh() fetches only others) */
@@ -170,6 +172,36 @@ final class BlobIndex {
 		if ($stale !== []) {
 			$this->cache?->remove($this->repositoryId, $stale);
 		}
+	}
+
+	/**
+	 * Download and authenticate the index files again, in order, going on after pack $after; the
+	 * cache gets what was read. For a check in steps, where load(true) would start over each time.
+	 * Does at least one lot. This index itself is not changed: load() it when finished.
+	 *
+	 * @param callable():bool $stop asked after each lot
+	 * @return array{after:string, done:int, total:int, finished:bool}
+	 */
+	public function recheck(string $after, callable $stop): array {
+		$ids = array_map('basename', $this->listIndex(array_map('strval', array_keys($this->loaded))));
+		sort($ids, SORT_STRING);
+		$todo = array_values(array_filter($ids, static fn (string $id): bool => strcmp($id, $after) > 0));
+		$total = count($ids);
+		$done = $total - count($todo);
+		foreach (array_chunk($todo, self::RECHECK_LOT) as $lot) {
+			$packs = [];
+			foreach ($this->backend->getMany(array_map(static fn (string $id): string => 'index/' . $id, $lot)) as $path => $data) {
+				$packId = basename($path);
+				$packs[$packId] = self::decode($this->cipher->decryptString($data, 'index:' . $packId));
+			}
+			$this->cache?->putMany($this->repositoryId, $packs);
+			$after = $lot[count($lot) - 1];
+			$done += count($lot);
+			if ($stop()) {
+				break;
+			}
+		}
+		return ['after' => $after, 'done' => $done, 'total' => $total, 'finished' => $done >= $total];
 	}
 
 	/** @return list<array{id:string, offset:int, length:int, raw:int, flags:int}> */
@@ -361,6 +393,24 @@ final class BlobIndex {
 			}
 		}
 		return $found;
+	}
+
+	/**
+	 * The packs that hold blobs in $used, sorted.
+	 *
+	 * @param array<string, true> $used blob ids
+	 * @return list<string>
+	 */
+	public function packsOf(array $used): array {
+		$numbers = [];
+		foreach ($used as $id => $_) {
+			if (isset($this->blobs[$id])) {
+				$numbers[self::unpack($this->blobs[$id])['pack']] = true;
+			}
+		}
+		$packs = array_map(fn (int $n): string => $this->packIds[$n], array_keys($numbers));
+		sort($packs, SORT_STRING);
+		return $packs;
 	}
 
 	/** Forget a pack: delete its index file and cache row. Blobs that now live elsewhere are kept. */

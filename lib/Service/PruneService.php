@@ -99,7 +99,7 @@ final class PruneService {
 		try {
 			return $this->leases->with(self::lockKey($target), LeaseService::EXCLUSIVE, 60, fn () => $fn());
 		} catch (LockedException) {
-			throw new \RuntimeException('A cleanup of ' . $target->getName() . ' is in progress; try again later');
+			throw new \RuntimeException($target->getName() . ' is busy (a cleanup, a restore or another change of it); try again in a moment');
 		}
 	}
 
@@ -111,11 +111,11 @@ final class PruneService {
 		try {
 			$lease = $this->leases->acquire(self::lockKey($target), LeaseService::EXCLUSIVE, $ttl);
 		} catch (LockedException) {
-			throw new \RuntimeException('A backup, restore or cleanup of ' . $target->getName() . ' is in progress; try again later');
+			throw new LocationBusyException('A backup, restore or cleanup of ' . $target->getName() . ' is in progress; try again later');
 		}
 		if ($this->runs->findRunning($target->getId()) !== []) {
 			$this->leases->release($lease);
-			throw new \RuntimeException('A backup or restore of ' . $target->getName() . ' is running; try again later');
+			throw new LocationBusyException('A backup, restore or check of ' . $target->getName() . ' is running; try again later');
 		}
 		return $lease;
 	}

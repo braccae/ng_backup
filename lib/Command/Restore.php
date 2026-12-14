@@ -28,8 +28,8 @@ final class Restore extends Command {
 			->setDescription('Restore files or folders from a snapshot')
 			->addArgument('target', InputArgument::REQUIRED, 'Location name or id')
 			->addArgument('snapshot', InputArgument::REQUIRED, 'Snapshot id (see backup:list)')
-			->addArgument('path', InputArgument::REQUIRED, 'Path in the snapshot (see backup:browse)')
-			->addOption('mode', 'm', InputOption::VALUE_REQUIRED, 'new-folder, merge or replace (user files)', RestoreService::MODE_NEW_FOLDER)
+			->addArgument('path', InputArgument::REQUIRED | InputArgument::IS_ARRAY, 'Path in the snapshot (see backup:browse); several in one folder are restored in one go (with --to-directory: any paths, one after the other)')
+			->addOption('mode', 'm', InputOption::VALUE_REQUIRED, 'new-folder, merge or replace (the files of a user or Team folder)', RestoreService::MODE_NEW_FOLDER)
 			->addOption('to-directory', 'd', InputOption::VALUE_REQUIRED, 'Write to this local directory instead (any path, raw files)')
 			->addOption('salvage', null, InputOption::VALUE_NONE, 'Leave out a file that cannot be read or decrypted, list it at the end and go on, instead of stopping')
 			->setHelp(<<<'HELP'
@@ -43,11 +43,14 @@ separate storage): written through the files of a member who can change files in
 Deleted files (data/<user>/files_trashbin/files/...) and older versions
 (data/<user>/files_versions/...) go into a new folder in the user's files only:
 "Restored <date> (deleted files)" or "Restored <date> (versions)", with the time they were
-deleted or saved in their names.
+deleted or saved in their names. The same for the deleted files and older versions of a Team folder
+(data/__groupfolders/<id>/trash and .../versions, or data/__groupfolders/trash/<id> and
+.../versions/<id> without separate storage), into a new folder in the Team folder.
 
 Examples:
   occ backup:restore offsite 537bf7e9... data/alice/files/Documents
   occ backup:restore offsite 537bf7e9... data/alice/files/Documents/plan.odt --mode=merge
+  occ backup:restore offsite 537bf7e9... data/alice/files/Documents/plan.odt data/alice/files/Documents/Photos
   occ backup:restore offsite 537bf7e9... config --to-directory=/root/restored-config
 With --salvage, a file whose data on the location is damaged or missing is left out and listed
 at the end; everything else is restored. The command then exits with code 2.
@@ -59,15 +62,20 @@ HELP);
 		try {
 			$target = $this->targets->get($input->getArgument('target'));
 			$snapshot = $input->getArgument('snapshot');
-			$path = trim((string)$input->getArgument('path'), '/'); // CLI convenience; the service itself only accepts canonical paths
+			// CLI convenience; the service itself only accepts canonical paths
+			$paths = array_values(array_map(static fn ($p): string => trim((string)$p, '/'), (array)$input->getArgument('path')));
 			if ($dir = $input->getOption('to-directory')) {
-				$n = $this->restore->restoreToDirectory($target, $snapshot, $path, $dir, false, null, $skipped);
+				$n = 0;
+				foreach ($paths as $path) {
+					$n += $this->restore->restoreToDirectory($target, $snapshot, $path, $dir, false, null, $skipped);
+				}
 				$output->writeln("Restored <info>$n</info> files to $dir.");
 				return self::reportSkipped($skipped, $output);
 			}
-			$r = $this->restore->restoreUserFiles($target, $snapshot, $path, (string)$input->getOption('mode'),
+			$r = $this->restore->restorePaths($target, $snapshot, $paths, (string)$input->getOption('mode'),
 				function (int $done, int $total, string $name) use ($output) {
-					if ($output->isVerbose() || $done === $total || $done % 100 === 0) {
+					// $done 0 comes again while names are still being read (it keeps the lease alive)
+					if ($output->isVerbose() ? $done > 0 : ($done === $total || ($done > 0 && $done % 100 === 0))) {
 						$output->writeln("  $done/$total $name");
 					}
 				}, $skipped);
@@ -84,9 +92,14 @@ HELP);
 
 	/** Damaged data, or a file that is gone from the location: what --salvage is for. */
 	public static function backupLooksDamaged(\Throwable $e): bool {
-		return $e instanceof \OCA\NgBackup\Repository\RepositoryException
-			|| $e instanceof \OCA\NgBackup\Crypto\CryptoException
-			|| ($e instanceof \OCA\NgBackup\Backend\BackendException && str_starts_with($e->getMessage(), 'Not found'));
+		for ($cause = $e; $cause !== null; $cause = $cause->getPrevious()) { // also when wrapped ("Nothing was changed")
+			if ($cause instanceof \OCA\NgBackup\Repository\RepositoryException
+				|| $cause instanceof \OCA\NgBackup\Crypto\CryptoException
+				|| ($cause instanceof \OCA\NgBackup\Backend\BackendException && str_starts_with($cause->getMessage(), 'Not found'))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

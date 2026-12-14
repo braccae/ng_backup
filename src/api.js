@@ -37,6 +37,11 @@ export default {
 	setTargetLimit: (id, maxGb) => call('put', `/targets/${id}/limit`, { maxGb }),
 	setTargetUploads: (id, uploads) => call('put', `/targets/${id}/uploads`, { uploads }),
 	startBackup: (targetId, label) => call('post', '/backups', { targetId, label }),
+	startVerify: (targetId, snapshotId, deep) => call('post', '/verifies', { targetId, snapshotId, deep }),
+	cancelVerify: (id) => call('delete', `/verifies/${id}`),
+	setTargetVerify: (id, weekly) => call('put', `/targets/${id}/verify`, { weekly }),
+	createMonitoringKey: () => call('post', '/monitoring/key'),
+	revokeMonitoringKey: () => call('delete', '/monitoring/key'),
 	tick: () => call('post', '/tick'),
 	setPauseHeavyJobs: (enabled) => call('put', '/settings/pause-heavy-jobs', { enabled }),
 	setTargetSchedule: (id, schedule, timezone) => call('put', `/targets/${id}/schedule`, { schedule, timezone }),
@@ -44,5 +49,5 @@ export default {
 	setSnapshotNote: (targetId, snapshotId, note) => call('put', `/targets/${targetId}/snapshots/${snapshotId}/note`, { note }),
 	setSnapshotPinned: (targetId, snapshotId, pinned) => call('put', `/targets/${targetId}/snapshots/${snapshotId}/pin`, { pinned }),
 	browse: (targetId, snapshotId, path) => call('get', `/targets/${targetId}/snapshots/${snapshotId}/browse`, { path }),
-	startRestore: (targetId, snapshotId, path, mode) => call('post', '/restores', { targetId, snapshotId, path, mode }),
+	startRestore: (targetId, snapshotId, paths, mode) => call('post', '/restores', { targetId, snapshotId, paths, mode }),
 }

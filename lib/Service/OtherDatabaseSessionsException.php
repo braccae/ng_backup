@@ -8,5 +8,5 @@ declare(strict_types=1);
 namespace OCA\NgBackup\Service;
 
 /** Other database sessions stayed busy: the full restore stopped before it changed anything. */
-final class OtherDatabaseSessionsException extends \RuntimeException {
+final class OtherDatabaseSessionsException extends NothingChangedException {
 }

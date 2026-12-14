@@ -19,9 +19,13 @@ use OCP\Lock\LockedException;
  * Only the database of a restore point, or a part of it (occ backup:restore:db): list its
  * tables, write tables to files to read, or put rows of some tables back on this running
  * installation. For a repair after a failed update or a mistake in one table, without a full
- * restore. See PLAN.md 1.2.0 item 10.
+ * restore.
  */
 final class RestoreDbService {
+	/** Held while rows are put back, for the whole installation: see restoreLocked() */
+	private const RESTORE_LOCK = 'ng_backup/restore-db';
+	private const RESTORE_LOCK_SECONDS = 900;
+
 	public function __construct(
 		private TargetService $targets,
 		private RestoreFullService $restoreFull,
@@ -183,12 +187,40 @@ final class RestoreDbService {
 		$this->checkWhere($repo, $tables, $where);
 		$keep = [$prefix . 'appconfig' => ['appid', Application::APP_ID]];
 
+		// One at a time on this installation, from before maintenance mode is read until it is off
+		// again: two restores could otherwise switch it off for each other (the lock on the location is
+		// shared). Short, as a restore that was killed leaves it; $beat() keeps it while this one works.
+		try {
+			return $this->leases->with(self::RESTORE_LOCK, LeaseService::EXCLUSIVE, self::RESTORE_LOCK_SECONDS,
+				function (callable $refresh) use ($repo, $dumper, $tables, $where, $keep, $notice, $beat, &$report): array {
+					$throttled = LeaseService::throttled($refresh);
+					$both = static function () use ($beat, $throttled): void {
+						$beat();
+						$throttled();
+					};
+					return $this->restoreInMaintenance($repo, $dumper, $tables, $where, $keep, $notice, $both, $refresh, $report);
+				});
+		} catch (LockedException) {
+			throw new \RuntimeException('Another occ backup:restore:db is putting rows back, or one was stopped by force (that clears by itself within '
+				. intdiv(self::RESTORE_LOCK_SECONDS, 60) . ' minutes); try again later. Nothing was changed.');
+		}
+	}
+
+	/**
+	 * @param array<string, array{blobs: list<string>, ...}> $tables
+	 * @param array<string, string> $where
+	 * @param array<string, array{0: string, 1: string}> $keep
+	 * @param array<string, array{deleted: int, inserted: int}>|null $report set once the rows are committed
+	 * @return array<string, array{deleted: int, inserted: int}>
+	 */
+	private function restoreInMaintenance(Repository $repo, DbDumper $dumper, array $tables, array $where, array $keep, ?\Closure $notice, \Closure $beat, callable $refresh, ?array &$report): array {
 		$wasInMaintenance = $this->config->getSystemValueBool('maintenance', false);
 		$this->config->setSystemValue('maintenance', true);
 		$failure = null;
 		$done = [];
 		try {
 			$this->restoreFull->waitForOtherSessions($beat, $notice);
+			$refresh(); // the rows go back in one transaction: others do not see a refresh in there
 			$done = $report = $dumper->restoreRows($repo, $tables, $where, $keep, $beat);
 		} catch (\Throwable $e) {
 			$failure = $e;

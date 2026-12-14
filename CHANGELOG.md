@@ -1,8 +1,9 @@
 # Changelog
 
 All notable changes to NG Backup are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows the stages in
-`PLAN.md` section 9. The `<version>` in `appinfo/info.xml` is plain SemVer-numeric on purpose:
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows the stages
+0.1.0-alpha (public testing on a copy of production), 0.9.0-beta (alongside the regular backup in
+production), 1.0.0-rc (bug fixes only) and 1.0.0 (stable), with new features from 1.2.0 on. The `<version>` in `appinfo/info.xml` is plain SemVer-numeric on purpose:
 the app store accepts a `-beta` suffix, but Nextcloud servers then only offer the release on the
 beta/daily update channel, which would hide the app from most admins. The stability stage is
 instead carried by the app description, the git tag, the release, and this file.
@@ -10,6 +11,54 @@ instead carried by the app description, the git tag, the release, and this file.
 Each heading starts with that `<version>`, once: the app store shows a release the section(s)
 whose heading starts with its `x.y.z` and ignores anything after it, so `## [1.0.0-rc.6]` would be
 shown under 1.0.0. The git tag of a release candidate goes after the date.
+
+## [1.3.0] - 2026-12-14
+
+### Added
+- Check a restore point from the web interface, without `occ`: **Verify** (is all its data on the
+  location) and **Verify deep** (also download and decrypt all of it) next to each backup. A check
+  runs in the background, in steps that go on after an interruption, and waits while a backup runs.
+  When it finds problems it names files that are affected, and administrators get a notification.
+- A weekly quick check of the newest restore point, per location. It is off by default: turn it on
+  when you add a location. **For locations you already have it stays off after the update**; turn it on
+  with **Edit** next to the location.
+- Restore several files and folders in one go: tick them in a folder on the Restore page, or tick
+  **Select all**; `occ backup:restore` takes several paths in one folder. One mode for all; with
+  **New folder** they all go into the same new folder.
+- Restore the deleted files and older versions of a Team folder, into a new folder in the Team folder,
+  as for a user. Older versions get the path of their file back. The Restore page shows each file by
+  its path, not by the number the Team folder keeps its versions under.
+- A **Support** tab: NG Backup stays free and open source, the same app for everyone, without premium
+  features for paying customers; updates, new features and fixes are for everyone. Support contracts
+  are optional; the tab explains them briefly and links to the support plans and prices of Ensembia,
+  to the issues on GitHub, and to the App Store for a rating.
+- Put the running server back to a restore point: `occ backup:restore:full --in-place`, for example
+  after a failed upgrade, ransomware or a large mistake. First a backup of the installation as it is
+  now, pinned, so the restore can be undone (`--no-safety-backup` leaves it out). Files that are
+  already as in the restore point stay and are not downloaded again; files and folders made since
+  are moved to `ngb-moved-<date>-<time>-<snapshot>` in the data directory, not deleted (files
+  changed since are overwritten; their newer content is in the safety backup).
+  `--compare-content` also compares the content of files that look unchanged, for a file that was
+  changed but kept its size and time. Before anything changes it refuses, and says why, when the
+  restore could not be completed: a folder made since that is on another disk or is a mount point,
+  a symbolic link or a folder where the restore point has a file (or a file where it has a folder),
+  a folder that cannot be read, or a restore point of another installation. Without `--in-place`, the refusal on an installation in use now points at it.
+- A read-only status address for monitoring tools, with a key of its own, off until you create the key
+  under **Settings**: one overall status (`ok` or `nok`), and per location the last successful backup,
+  its size and whether the last backup succeeded.
+
+### Changed
+- Backups to SMB are faster over a long line: files are written 8 MiB at a time instead of 1 MiB,
+  without checking the size afterwards (the server confirms every byte), and with a cheaper rename. With a 130 ms round trip, a
+  backup of 256 MiB took 66 s instead of 120 s. On a local network it makes no difference.
+
+### Fixed
+- Two `occ backup:restore:db --tables` that started at almost the same moment could switch maintenance
+  mode off for each other. Now one runs at a time; a second one stops before it changes anything.
+- A backup that ran out of memory while it reported on its result, with the restore point already
+  recorded, could show as failed. The result is now saved first.
+- A backup that ran out of memory just as it locked the list of restore points left that lock for
+  5 minutes.
 
 ## [1.2.1] - 2026-12-08
 
@@ -670,7 +719,7 @@ listed in the README.
 See "Known limitations" in the README: memory use on very large instances, never two servers
 writing to one location, removing a passphrase slot does not revoke access, no rollback detection
 before a disaster recovery, and a few smaller points. None of them block the road to 1.0.0; they
-are on the backlog in `PLAN.md`.
+are on the backlog.
 
 ## [0.1.0-alpha.1] - 2026-10-05
 

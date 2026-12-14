@@ -8,3 +8,4 @@ cred-*
 *.secret
 /spikes/out/
 /vendor/
+/PLAN.md

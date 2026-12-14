@@ -54,6 +54,12 @@ final class AlertService {
 			['kind' => $run->getKind(), 'target' => $targetName, 'error' => mb_strimwidth((string)$run->getError(), 0, 300, '…')]);
 	}
 
+	/** A check that found missing or damaged data in a restore point. */
+	public function verifyProblems(Run $run, string $targetName): void {
+		$this->notifyAdmins('verify_problems', 'run-' . $run->getId(),
+			['target' => $targetName, 'error' => mb_strimwidth((string)$run->getError(), 0, 300, '…')]);
+	}
+
 	/** A backup that finished but is missing unreadable files, or holds files that changed while read. */
 	public function runWarnings(Run $run, string $targetName, int $unreadable, int $changing, array $examples): void {
 		$this->notifyAdmins('run_warnings', 'run-' . $run->getId(), ['target' => $targetName,

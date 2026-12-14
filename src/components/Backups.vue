@@ -31,18 +31,30 @@
 						<th>{{ t('ng_backup', 'Files') }}</th>
 						<th :title="t('ng_backup', 'Total size of the files in this backup, unchanged files included')">{{ t('ng_backup', 'Size') }}</th>
 						<th>{{ t('ng_backup', 'Uploaded') }}</th>
+						<th><span class="hidden-visually">{{ t('ng_backup', 'Actions') }}</span></th>
 					</tr>
 				</thead>
 				<tbody>
 					<tr v-for="run in status.runs" :key="run.id" :title="run.error || ''">
 						<td>{{ formatDateTime(run.startedAt) }}</td>
 						<td>{{ targetName(run.targetId) }}</td>
-						<td>{{ run.kind }}</td>
+						<td>{{ run.deep ? t('ng_backup', 'verify deep') : run.kind }}</td>
 						<td class="ngb-point">{{ run.snapshot ? (run.snapshot.pinned ? '📌 ' : '') + formatDateTime(run.snapshot.createdAt) + (run.snapshot.label ? ' – ' + run.snapshot.label : '') + (run.snapshot.note ? ' – ' + run.snapshot.note : '') : '' }}</td>
 						<td :class="'ngb-' + run.status">{{ runStatus(run) }}{{ run.error ? ': ' + run.error : '' }}</td>
-						<td class="ngb-num">{{ run.stats?.files?.files ?? run.stats?.restored ?? '' }}</td>
+						<td class="ngb-num">{{ run.stats?.files?.files ?? run.stats?.verify?.files ?? run.stats?.restored ?? '' }}</td>
 						<td class="ngb-num">{{ run.stats?.files ? formatSize(run.stats.files.bytes) : '' }}</td>
 						<td class="ngb-num">{{ run.stats?.files ? formatSize(run.stats.files.uploaded) : '' }}</td>
+						<td>
+							<div v-if="run.kind === 'full' && run.status === 'done' && run.snapshot" class="ngb-actions">
+								<NcButton variant="tertiary" :disabled="isBusy(run.targetId)" :title="t('ng_backup', 'Check that all data of this restore point is on the location')" @click="verify(run, false)">
+									{{ t('ng_backup', 'Verify') }}
+								</NcButton>
+								<NcButton variant="tertiary" :disabled="isBusy(run.targetId)" :title="t('ng_backup', 'Also download and decrypt all data of this restore point')" @click="verify(run, true)">
+									{{ t('ng_backup', 'Verify deep') }}
+								</NcButton>
+							</div>
+							<NcButton v-else-if="run.kind === 'verify' && run.status === 'running'" variant="tertiary" @click="cancelVerify(run)">{{ t('ng_backup', 'Stop') }}</NcButton>
+						</td>
 					</tr>
 				</tbody>
 			</table>
@@ -95,7 +107,9 @@ const runStatus = (run) => {
 		return run.status
 	}
 	if (run.queued) {
-		return t('ng_backup', 'queued, after the backup that is running now')
+		return run.kind === 'verify'
+			? t('ng_backup', 'waiting for the backup or check that is running now')
+			: t('ng_backup', 'queued, after the backup that is running now')
 	}
 	const detail = run.phase + percent(run)
 	if (run.waitingFor) {
@@ -104,12 +118,37 @@ const runStatus = (run) => {
 	return run.status + ' (' + detail + ')'
 }
 const isRunning = (targetId) => props.status.runs.some(r => r.targetId === targetId && r.kind === 'full' && r.status === 'running')
+// A check starts when no backup or other check of that location runs
+const isBusy = (targetId) => props.status.runs.some(r => r.targetId === targetId && ['full', 'verify'].includes(r.kind) && r.status === 'running')
 const targetName = (id) => props.status.targets.find(tg => tg.id === id)?.name ?? '#' + id
 
 async function savePause(enabled) {
 	error.value = ''
 	try {
 		await api.setPauseHeavyJobs(enabled)
+		emit('changed')
+	} catch (e) {
+		error.value = e.message
+	}
+}
+
+async function verify(run, deep) {
+	error.value = ''
+	if (deep && !window.confirm(t('ng_backup', 'Download and decrypt all data of this restore point: up to about {size}, plus the database. This can take hours and your storage provider may charge for the traffic. Continue?', { size: formatSize(run.stats?.files?.bytes ?? 0) }))) {
+		return
+	}
+	try {
+		await api.startVerify(run.targetId, run.snapshotId, deep)
+		emit('changed')
+	} catch (e) {
+		error.value = e.message
+	}
+}
+
+async function cancelVerify(run) {
+	error.value = ''
+	try {
+		await api.cancelVerify(run.id)
 		emit('changed')
 	} catch (e) {
 		error.value = e.message
@@ -137,6 +176,7 @@ async function start(target) {
 /* Text wraps; numbers stay on one line, the restore point keeps room for its label and note */
 .ngb-table td.ngb-num { white-space: nowrap; }
 .ngb-table td.ngb-point { min-width: 9em; }
+.ngb-actions { display: flex; flex-wrap: wrap; }
 .ngb-failed { color: var(--color-error-text); }
 .ngb-muted { color: var(--color-text-maxcontrast); }
 .ngb-done { color: var(--color-success-text); }
