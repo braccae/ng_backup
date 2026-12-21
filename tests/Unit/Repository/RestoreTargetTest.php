@@ -146,4 +146,21 @@ class RestoreTargetTest extends TestCase {
 		}, keepUnchanged: true);
 		$this->assertSame(3, $beats);
 	}
+
+	public function testALongFileNameIsRestored(): void {
+		$src = $this->tempDir();
+		$name = str_repeat('L', 246) . '.txt'; // 250 bytes: the old temporary name (+25) did not fit
+		file_put_contents("$src/$name", 'long name');
+		$snapshot = $this->repo()->backupDirectory($src)['snapshot'];
+		$target = $this->tempDir();
+		$this->repo()->restore($snapshot, $target);
+		$this->assertSame('long name', file_get_contents("$target/$name"));
+	}
+
+	public function testRestoreTemporariesAreRecognizedByTheirSuffix(): void {
+		$this->assertTrue(Repository::isRestoreTemporary('.ngb-restore-0123456789ab'));
+		$this->assertTrue(Repository::isRestoreTemporary('a.bin.ngb-restore-0123456789ab'), 'older form, still cleaned on resume');
+		$this->assertTrue(Repository::isRestoreTemporary('.a.bin.ngb-restore-012345'), 'older form from a restore through Nextcloud');
+		$this->assertFalse(Repository::isRestoreTemporary('a.bin.txt'));
+	}
 }

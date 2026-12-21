@@ -738,7 +738,8 @@ final class RestoreService {
 			|| !is_dir($home . '/files/' . $inUser)) {
 			throw new \RuntimeException("$relPath was encrypted by server-side encryption; it can only be restored into the user's own files on this server's disk, not into a share or another storage");
 		}
-		$stageName = '.' . basename($relPath) . '.ngb-restore-' . bin2hex(random_bytes(3));
+		// Not derived from the file name: that one can already be near NAME_MAX (255 bytes).
+		$stageName = '.ngb-restore-' . bin2hex(random_bytes(6));
 		$stageRel = ($inUser === '' ? '' : $inUser . '/') . $stageName;
 		$stageFile = $home . '/files/' . $stageRel;
 		$stageKeys = $home . '/files_encryption/keys/files/' . $stageRel;
@@ -868,7 +869,8 @@ final class RestoreService {
 	 */
 	private function writeContent(Folder $folder, string $relPath, iterable $chunks, int $size, int $mtime): void {
 		$name = basename($relPath);
-		$tmpName = '.' . $name . '.ngb-restore-' . bin2hex(random_bytes(3));
+		// Not derived from $name: that one can already be near NAME_MAX (255 bytes).
+		$tmpName = '.ngb-restore-' . bin2hex(random_bytes(6));
 		$tmp = $folder->newFile($tmpName);
 		try {
 			$out = $tmp->fopen('wb');

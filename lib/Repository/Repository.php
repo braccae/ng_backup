@@ -516,8 +516,9 @@ final class Repository {
 				continue;
 			}
 			// Write next to the destination and rename after all blobs verified: at most one file
-			// is ever present twice.
-			$tmp = $dest . '.ngb-restore-' . bin2hex(random_bytes(6));
+			// is ever present twice. The temporary name does not contain the destination name: it
+			// would not fit next to a file name that is already near NAME_MAX (255 bytes).
+			$tmp = $dir . '/.ngb-restore-' . bin2hex(random_bytes(6));
 			$out = @fopen($tmp, 'xb'); // fails if anything (including a symlink) already exists there
 			if ($out === false) {
 				throw new RestoreTargetException('Cannot create a temporary file for ' . $entry['p'] . ' (disk full, or no permission?)');
@@ -743,8 +744,10 @@ final class Repository {
 
 	/**
 	 * Remove what a restore that was stopped left in a directory this restore writes to:
-	 * "<name>.ngb-restore-<hex>" from here, ".<name>.ngb-restore-<hex>" from a restore through
-	 * Nextcloud. A files:scan would otherwise make them show up in Files.
+	 * ".ngb-restore-<hex>" from here, and the older "<name>.ngb-restore-<hex>" or
+	 * ".<name>.ngb-restore-<hex>" forms (from restores through Nextcloud or before the
+	 * temporary name stopped containing the destination name). A files:scan would otherwise
+	 * make them show up in Files.
 	 */
 	public static function removeStaleTemporaries(string $dir): void {
 		$names = scandir($dir);
@@ -757,7 +760,7 @@ final class Repository {
 	}
 
 	public static function isRestoreTemporary(string $name): bool {
-		return preg_match('/.\.ngb-restore-[0-9a-f]{6}(?:[0-9a-f]{6})?$/', $name) === 1;
+		return preg_match('/\.ngb-restore-[0-9a-f]{6}(?:[0-9a-f]{6})?$/', $name) === 1;
 	}
 
 	/**
