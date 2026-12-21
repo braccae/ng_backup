@@ -67,7 +67,17 @@ class SalvageTest extends TestCase {
 				$this->assertFileEquals("$this->src/$file", "$target/$file");
 			}
 		}
-		$this->assertSame([], glob("$target/docs/*.ngb-restore-*"), 'no temporary left of the damaged file');
+		$this->assertSame([], self::restoreTemporaries("$target/docs"), 'no temporary left of the damaged file');
+	}
+
+	/**
+	 * glob() does not see dotfiles, and a restore temporary starts with a dot: scan the directory.
+	 *
+	 * @return list<string>
+	 */
+	private static function restoreTemporaries(string $dir): array {
+		$names = is_dir($dir) ? scandir($dir) : false;
+		return array_values(array_filter($names === false ? [] : $names, static fn (string $name): bool => Repository::isRestoreTemporary($name)));
 	}
 
 	public function testWithoutSalvageTheRestoreStopsAtTheDamagedFile(): void {

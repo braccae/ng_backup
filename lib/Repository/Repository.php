@@ -516,9 +516,9 @@ final class Repository {
 				continue;
 			}
 			// Write next to the destination and rename after all blobs verified: at most one file
-			// is ever present twice. The temporary name does not contain the destination name: it
-			// would not fit next to a file name that is already near NAME_MAX (255 bytes).
-			$tmp = $dir . '/.ngb-restore-' . bin2hex(random_bytes(6));
+			// is ever present twice. Only a capped prefix of the destination name goes into the
+			// temporary name, so it also fits next to a name that is already near NAME_MAX.
+			$tmp = $dir . '/' . self::restoreTemporaryPrefix(basename($dest)) . '.ngb-restore-' . bin2hex(random_bytes(6));
 			$out = @fopen($tmp, 'xb'); // fails if anything (including a symlink) already exists there
 			if ($out === false) {
 				throw new RestoreTargetException('Cannot create a temporary file for ' . $entry['p'] . ' (disk full, or no permission?)');
@@ -744,10 +744,9 @@ final class Repository {
 
 	/**
 	 * Remove what a restore that was stopped left in a directory this restore writes to:
-	 * ".ngb-restore-<hex>" from here, and the older "<name>.ngb-restore-<hex>" or
-	 * ".<name>.ngb-restore-<hex>" forms (from restores through Nextcloud or before the
-	 * temporary name stopped containing the destination name). A files:scan would otherwise
-	 * make them show up in Files.
+	 * "<name prefix>.ngb-restore-<hex>" from here, ".<name prefix>.ngb-restore-<hex>" from a
+	 * restore through Nextcloud, and the older forms without the capped prefix. A files:scan
+	 * would otherwise make them show up in Files.
 	 */
 	public static function removeStaleTemporaries(string $dir): void {
 		$names = scandir($dir);
@@ -761,6 +760,16 @@ final class Repository {
 
 	public static function isRestoreTemporary(string $name): bool {
 		return preg_match('/\.ngb-restore-[0-9a-f]{6}(?:[0-9a-f]{6})?$/', $name) === 1;
+	}
+
+	/**
+	 * The part of a restore temporary name that comes from the destination name. 64 bytes at most,
+	 * cut on a UTF-8 character boundary: with ".ngb-restore-" and 12 hex digits, and the leading dot
+	 * of the RestoreService temporary, the whole name stays within 90 bytes (NAME_MAX is 255,
+	 * eCryptfs allows about 143).
+	 */
+	public static function restoreTemporaryPrefix(string $name): string {
+		return mb_strcut($name, 0, 64, 'UTF-8');
 	}
 
 	/**

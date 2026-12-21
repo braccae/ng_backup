@@ -738,8 +738,8 @@ final class RestoreService {
 			|| !is_dir($home . '/files/' . $inUser)) {
 			throw new \RuntimeException("$relPath was encrypted by server-side encryption; it can only be restored into the user's own files on this server's disk, not into a share or another storage");
 		}
-		// Not derived from the file name: that one can already be near NAME_MAX (255 bytes).
-		$stageName = '.ngb-restore-' . bin2hex(random_bytes(6));
+		// Only a capped prefix of the file name: that one can already be near NAME_MAX (255 bytes).
+		$stageName = '.' . Repository::restoreTemporaryPrefix(basename($relPath)) . '.ngb-restore-' . bin2hex(random_bytes(6));
 		$stageRel = ($inUser === '' ? '' : $inUser . '/') . $stageName;
 		$stageFile = $home . '/files/' . $stageRel;
 		$stageKeys = $home . '/files_encryption/keys/files/' . $stageRel;
@@ -869,8 +869,8 @@ final class RestoreService {
 	 */
 	private function writeContent(Folder $folder, string $relPath, iterable $chunks, int $size, int $mtime): void {
 		$name = basename($relPath);
-		// Not derived from $name: that one can already be near NAME_MAX (255 bytes).
-		$tmpName = '.ngb-restore-' . bin2hex(random_bytes(6));
+		// Only a capped prefix of $name: that one can already be near NAME_MAX (255 bytes).
+		$tmpName = '.' . Repository::restoreTemporaryPrefix($name) . '.ngb-restore-' . bin2hex(random_bytes(6));
 		$tmp = $folder->newFile($tmpName);
 		try {
 			$out = $tmp->fopen('wb');
