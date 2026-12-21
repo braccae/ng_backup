@@ -162,6 +162,30 @@ class RestoreTargetTest extends TestCase {
 		$this->assertSame([], self::restoreTemporaries($target));
 	}
 
+	public function testA231ByteFileNameFitsInTheTemporaryName(): void {
+		$src = $this->tempDir();
+		// 231 bytes: the old "<name>.ngb-restore-<12 hex>" was 256 bytes, over NAME_MAX, and
+		// fopen() failed with ENAMETOOLONG (seen in production on btrfs).
+		$name = str_repeat('N', 227) . '.txt';
+		file_put_contents("$src/$name", 'fits');
+		$snapshot = $this->repo()->backupDirectory($src)['snapshot'];
+		$target = $this->tempDir();
+		$seen = [];
+		$this->repo()->restore($snapshot, $target, '', false, function () use ($target, &$seen): void {
+			// Runs while the temporary exists, before it is renamed into place.
+			foreach (self::restoreTemporaries($target) as $temporary) {
+				$seen[$temporary] = true;
+			}
+		});
+		$this->assertSame('fits', file_get_contents("$target/$name"));
+		$this->assertNotSame([], $seen, 'the restore wrote through a temporary');
+		foreach (array_keys($seen) as $temporary) {
+			$this->assertMatchesRegularExpression('/^' . preg_quote(str_repeat('N', 64), '/') . '\.ngb-restore-[0-9a-f]{12}$/', $temporary);
+			$this->assertLessThanOrEqual(90, strlen($temporary));
+		}
+		$this->assertSame([], self::restoreTemporaries($target), 'the temporary is renamed away');
+	}
+
 	public function testAMultibyteFileNameIsRestoredWithoutSplittingACharacter(): void {
 		$src = $this->tempDir();
 		// 63 ASCII bytes, then 3-byte characters: a 64-byte cut falls inside the first one.
