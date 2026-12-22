@@ -210,9 +210,11 @@ class RestoreTargetTest extends TestCase {
 	}
 
 	public function testRestoreTemporariesAreRecognizedByTheirSuffix(): void {
-		$this->assertTrue(Repository::isRestoreTemporary('.ngb-restore-0123456789ab'));
-		$this->assertTrue(Repository::isRestoreTemporary('a.bin.ngb-restore-0123456789ab'), 'older form, still cleaned on resume');
-		$this->assertTrue(Repository::isRestoreTemporary('.a.bin.ngb-restore-012345'), 'older form from a restore through Nextcloud');
+		$prefix = Repository::restoreTemporaryPrefix(str_repeat('N', 251) . '.txt');
+		$this->assertTrue(Repository::isRestoreTemporary($prefix . '.ngb-restore-0123456789ab'), 'the form a restore to a directory writes');
+		$this->assertTrue(Repository::isRestoreTemporary('.' . $prefix . '.ngb-restore-0123456789ab'), 'the form a restore through Nextcloud writes');
+		$this->assertTrue(Repository::isRestoreTemporary('a.bin.ngb-restore-a1b2c3'), 'the older 6 hex digits');
+		$this->assertFalse(Repository::isRestoreTemporary('.ngb-restore-0123456789ab'), 'a character before the dot is required');
 		$this->assertFalse(Repository::isRestoreTemporary('a.bin.txt'));
 	}
 

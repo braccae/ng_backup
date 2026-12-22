@@ -759,7 +759,7 @@ final class Repository {
 	}
 
 	public static function isRestoreTemporary(string $name): bool {
-		return preg_match('/\.ngb-restore-[0-9a-f]{6}(?:[0-9a-f]{6})?$/', $name) === 1;
+		return preg_match('/.\.ngb-restore-[0-9a-f]{6}(?:[0-9a-f]{6})?$/', $name) === 1;
 	}
 
 	/**
